@@ -12,7 +12,7 @@ class ScheduledClientTests(unittest.TestCase):
             game=Path(directory)/'Hearthstone.exe';launcher=Path(directory)/'Battle.net.exe';game.touch();launcher.touch()
             with patch('src.scheduled_client.authenticated_background_launch',return_value='guard') as guarded,patch('src.scheduled_client.subprocess.Popen') as popen:
                 self.assertEqual(launch_game(game,launcher,require_existing_launcher=True,recovery_launch_args=['-launch','-uid','hs_beta']),'guard')
-                guarded.assert_called_once_with(game,launcher,['-launch','-uid','hs_beta']);popen.assert_not_called()
+                guarded.assert_called_once_with(game.resolve(),launcher.resolve(),['-launch','-uid','hs_beta']);popen.assert_not_called()
     def test_missing_recovery_arguments_never_falls_back_to_foreground_launcher(self):
         with TemporaryDirectory() as directory:
             game=Path(directory)/'Hearthstone.exe';game.touch()
@@ -45,7 +45,7 @@ class ScheduledClientTests(unittest.TestCase):
                   patch("src.scheduled_client._invoke_existing_launcher") as invoke,
                   patch("src.scheduled_client.subprocess.Popen") as popen):
                 launch_game(game, launcher, "battlenet")
-                windows.assert_called_once_with(launcher)
+                windows.assert_called_once_with(launcher.resolve())
                 invoke.assert_called_once_with(123)
                 popen.assert_not_called()
 
