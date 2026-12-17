@@ -1,5 +1,5 @@
 param(
-    [string]$GameManagedDir = 'C:/Program Files (x86)/Hearthstone/Hearthstone_Data/Managed',
+[string]$GameManagedDir = '',
     [string]$ComponentsDir = '',
     [string]$ModelsDir = '',
     [string]$RuntimeBundle = '',
@@ -7,6 +7,9 @@ param(
     [switch]$UseExistingEnvironment
 )
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -eq 'true' -and ($RuntimeBundle -or $ComponentsDir -or $ModelsDir -or $GameManagedDir -or $UseExistingEnvironment)) {
+    throw 'Official CI builds must provision fresh dependencies/models and compile project components from source contracts.'
+}
 $taskRoot = Split-Path $PSScriptRoot -Parent
 Set-Location $taskRoot
 $taskPython = Join-Path $taskRoot '.venv\Scripts\python.exe'
@@ -34,7 +37,7 @@ $taskOutput = Join-Path $taskRoot ('local-releases\' + $taskVersion)
 New-Item -ItemType Directory -Path $taskBuild,$taskOutput -Force | Out-Null
 if (-not $ComponentsDir) {
     $ComponentsDir = Join-Path $taskBuild 'components'
-    & ./tools/build_ui_reader.ps1 -Output $ComponentsDir -GameManagedDir $GameManagedDir
+    & ./tools/build_ui_reader.ps1 -Output $ComponentsDir -GameManagedDir $GameManagedDir -UseInstalledGameReferences:([bool]$GameManagedDir)
     if ($LASTEXITCODE -ne 0) { throw 'Native component compilation failed.' }
 } else {
     & $taskPython tools/verify_components.py $ComponentsDir
@@ -42,6 +45,8 @@ if (-not $ComponentsDir) {
 }
 & $taskPython tools/verify_components.py $ComponentsDir --write-manifest
 if ($LASTEXITCODE -ne 0) { throw 'Native component manifest failed.' }
+& $taskPython tools/verify_reference_contracts.py (Join-Path $ComponentsDir 'EmberArk.InputBridge.v5.dll')
+if ($LASTEXITCODE -ne 0) { throw 'Native ABI compatibility gate failed.' }
 if (-not $ModelsDir) { $ModelsDir = Join-Path $taskBuild 'ocr-models' }
 if (-not (Test-Path -LiteralPath (Join-Path $ModelsDir 'rec_ch_ppocrv4\inference.pdmodel'))) {
     & $taskPython tools/prepare_ocr_models.py $ModelsDir

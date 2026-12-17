@@ -1,6 +1,8 @@
 # Experimental support status
 
-Source preparation version: 0.3.0-rc4. Experimental prerelease; not a stable release.
+Source preparation version: 0.3.0-rc5. Experimental prerelease; not a stable release.
+
+RC5 introduces protected PR gates, pinned hosted build workflows, source-only native reference contracts with ABI verification, and automatic main-commit-bound GitHub Releases. Runtime action logic is unchanged. The reference build has metadata compatibility checks; this is not evidence of a new full-game live test.
 
 RC4 keeps winrate observation independent of turn ownership, defers explicitly unavailable concession menus without spending input attempts (bounded to 15 seconds), and starts current-match identity readers at the latest game. No-input synchronization guards are debug-level; a repeated guard lasting five seconds is warned at most every ten seconds. Unknown execution failures remain errors. These changes have regression coverage, not a new full-match live validation.
 

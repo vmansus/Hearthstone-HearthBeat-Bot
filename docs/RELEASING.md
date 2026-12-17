@@ -1,8 +1,28 @@
-# Local release pipeline
+# GitHub CI/CD and releases
 
-This pipeline never creates a GitHub Release, pushes a tag or publishes a repository. The default output is local only. The self-hosted workflow is manual-only and uploads a workflow artifact only when its explicit upload option is selected. Do not run untrusted pull-request code on the self-hosted runner.
+Official release artifacts are built from source on GitHub-hosted Windows runners and published automatically after a reviewed merge to `main`. Local artifacts must not be uploaded as official releases. Public PR code never runs on a self-hosted runner and has no publication permissions.
 
-## One-command build
+## Branch and review controls
+
+Use a named development branch and Conventional Commits. Every PR must bump `PRODUCT_VERSION` beyond main. Required checks are `policy`, `windows-tests` and `windows-build`; the branch must be up to date and review conversations resolved. Only manual squash merges are allowed. Administrators are subject to protection; force pushes and deletion of main are blocked.
+
+The repository currently has one maintainer. PR approval count is deliberately zero because GitHub does not allow self-approval; this does not disable PR or check requirements. Set one independent approval once another maintainer is available. Settings are versioned in `.github/repository-settings.json`; an administrator can reapply them using `python tools/configure_repository.py --repo OWNER/REPO`.
+
+## Automatic build and publication
+
+`.github/workflows/ci.yml` runs the same tests and full EXE build for PRs and main. It installs pinned dependencies, builds all three native components, checks their ABI, provisions OCR models, packages from a fresh Python environment, scans the decompressed payload and embedded Python code, and launches the actual downloadable EXE in isolated diagnostics. No installed game, local DLL bundle or previous EXE is required. The three optional local reuse flags are rejected in GitHub builds.
+
+The build uploads immutable artifacts bound to the workflow commit and run ID. Only a main push can enter the protected `release` environment. The publication job downloads that exact artifact ID, generates a GitHub provenance attestation, verifies the manifest and SHA-256 inventory, creates a draft Release, verifies uploaded asset digests and then publishes. A failing step leaves the Release unpublished. Existing assets and version tags are never overwritten.
+
+Prerelease versions such as `0.3.0-rc5` produce prereleases; `X.Y.Z` produces a stable Release. Every main merge requires a new version. Release tags `v*` cannot be updated or deleted. Official outputs include the single EXE, source ZIP, checksums, sanitized verification/privacy reports and a commit-bound release manifest. Build provenance is not Windows Authenticode signing, and automated diagnostics do not establish live gameplay correctness.
+
+Actions → **CI and Release** → **Run workflow** runs validation and creates a downloadable artifact; it does not publish. Publishing is reserved for a successfully checked main push. Failed runs may be rerun; an existing matching release is verified, not overwritten.
+
+## Build contracts
+
+`src/native_ui/contracts/` contains original interface/type declarations needed for compilation. Their assembly identities and public call signatures match the ABI recorded from the existing client-linked project component. They contain no game implementation and compile as reference-only assemblies. They are never distributed or loaded at runtime; installed game types resolve the component's references. `tools/verify_reference_contracts.py` checks the built component before packaging. Client updates may require an explicit reviewed contract/ABI update and live compatibility tests.
+
+## Optional local development build
 
 On Windows install Python 3.12 and a .NET SDK, then run from the source root:
 
@@ -20,10 +40,10 @@ First build requires internet for build dependencies, card metadata and model we
 
 ## Component compilation versus packaging
 
-The InputBridge C# source implements types defined by the game, so compiling it needs reference assemblies from a local installed client. Compilation does not run the game and does not bundle its assemblies. The path can be overridden:
+The default component build uses the source contracts. To compare against a local installed client during integration maintenance, use the explicit development-only reference path:
 
 ```powershell
-./tools/build_local_release.ps1 -GameManagedDir 'D:/Games/Hearthstone/Hearthstone_Data/Managed'
+./tools/build_ui_reader.ps1 -Output ui-installed -UseInstalledGameReferences -GameManagedDir 'D:/Games/Hearthstone/Hearthstone_Data/Managed'
 ```
 
 For Python/UI-only changes, matching precompiled project components can be reused:
@@ -46,4 +66,4 @@ No personal config, logs, databases, external MESSAGE DLLs, game assemblies or l
 
 Test the single EXE from an otherwise empty directory before publishing. Verify first launch, repeated launch, close/forced-close cleanup and retained configuration. Then verify casual gameplay, mulligan, targeted actions, end turn, match result and requeue. Test the component and OCR sources separately. Do not call click submission a confirmed live success.
 
-Only after local testing and provenance review should a maintainer create a public repository/tag and Release. The scripts contain no automatic public publishing step. Current candidates are unsigned and have not been verified on a fresh second computer.
+Merge only after all required GitHub checks and maintainer review. The main workflow performs publication; do not publish local builds manually. Current candidates are unsigned and have not been verified in a complete game on a fresh second computer.

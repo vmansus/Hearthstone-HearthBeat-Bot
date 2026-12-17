@@ -6,7 +6,9 @@ NAMES=('EmberArk.UiRead.v060.dll','EmberArk.SessionTools.v30.dll','EmberArk.Inpu
 
 
 def fingerprint():
-    return {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'src/native_ui').iterdir()) if p.suffix in ('.cs','.csproj','.props')}
+    root=ROOT/'src/native_ui'
+    return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*'))
+            if p.suffix in ('.cs','.csproj','.props') and not {'obj','bin'}.intersection(p.relative_to(root).parts)}
 
 
 def main():

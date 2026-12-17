@@ -21,7 +21,7 @@ Hearthstone 自动对战助手：读取炉石盒子推荐，提供后台操作�
 
 最终用户只需一个 `HearthBeat-Bot-版本号.exe`。首次运行会自动展开内置依赖和 OCR 模型，配置与战绩保存在用户数据目录。它仍需要本机已安装炉石传说，并在盒子中开启推荐功能。不会自动开始对局。
 
-源码中的一键构建命令：`./tools/build_local_release.ps1`。完整构建、复用组件、流水线和本地验证步骤见 [docs/RELEASING.md](docs/RELEASING.md)。默认仅生成本地产物，不发布 GitHub Release。
+官方发行物只由 GitHub Actions 构建。开发分支先提交 PR，通过提交规范、Windows 测试和完整 EXE 构建后，人工 Squash 合并 `main`；随后自动重建并发布对应版本的 Release。Actions → **CI and Release** → **Run workflow** 可单独生成验证过的构建产物，不会发布。规则及构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
 
 ## 源码开发
 
@@ -37,12 +37,12 @@ py -3.12 -m venv .venv
 
 源码单元测试不连接游戏；需要编译产物的完整性检查单独启用。依赖已进行忽略现有安装的解析检查；这不等于在全新电脑上完成安装和实战验证。CI 配置随源码提供。
 
-## 本地构建
+## 本地开发检查（不作为官方发行物）
 
-要求 .NET SDK，以及本机炉石客户端的 Managed 目录。构建不下载或分发游戏程序集。
+要求 .NET SDK。组件默认使用本项目仅供编译的接口声明，不需要本机游戏目录；这些参考 DLL 不会放进发行包。ABI 检查保证所用声明与记录的客户端接口一致，客户端更新后的实际兼容性仍需验证。
 
 ```powershell
-./tools/build_emberark.ps1 -GameManagedDir 'C:/Program Files (x86)/Hearthstone/Hearthstone_Data/Managed'
+./tools/build_emberark.ps1
 $env:EMBERARK_VERIFY_NATIVE = '1'
 .venv/Scripts/python.exe -X utf8 -m unittest tests.test_packaged_native_references
 ```

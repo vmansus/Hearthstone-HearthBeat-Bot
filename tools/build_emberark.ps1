@@ -2,7 +2,7 @@ param(
     [string]$NativeDir = $env:HS_MESSAGE_NATIVE_DIR,
     [string]$OutputRoot = 'dist-emberark',
     [string]$ConfigPath = '',
-    [string]$GameManagedDir = 'C:/Program Files (x86)/Hearthstone/Hearthstone_Data/Managed'
+    [string]$GameManagedDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,7 +21,7 @@ if ($NativeDir) { foreach ($taskFile in @('csystem.dll','hs.dll','interception.d
 if ($ConfigPath -and -not (Test-Path -LiteralPath $ConfigPath)) { throw 'ConfigPath does not exist' }
 $taskOutputRoot = [IO.Path]::GetFullPath((Join-Path $taskRoot $OutputRoot))
 $taskOutput = Join-Path $taskOutputRoot 'EmberArk'
-& (Join-Path $PSScriptRoot 'build_ui_reader.ps1') -GameManagedDir $GameManagedDir
+& (Join-Path $PSScriptRoot 'build_ui_reader.ps1') -GameManagedDir $GameManagedDir -UseInstalledGameReferences:([bool]$GameManagedDir)
 if ($LASTEXITCODE -ne 0) { throw 'Native component build failed' }
 if ($taskOutput -eq (Join-Path $taskRoot 'dist\HSLegendArriver')) { throw 'Choose a separate output directory' }
 & $taskPython -m PyInstaller --noconfirm --distpath $taskOutputRoot EmberArk.spec
@@ -30,7 +30,11 @@ foreach ($taskFile in @('cards.json','LICENSE','THIRD_PARTY_NOTICES.md','README.
     Copy-Item -LiteralPath $taskFile -Destination (Join-Path $taskOutput $taskFile) -Force
 }
 Copy-Item -LiteralPath 'assets' -Destination $taskOutput -Recurse -Force
-Copy-Item -LiteralPath 'ui' -Destination $taskOutput -Recurse -Force
+$taskUiOutput=Join-Path $taskOutput 'ui'
+New-Item -ItemType Directory -Path $taskUiOutput -Force | Out-Null
+foreach ($taskFile in @('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v30.dll','EmberArk.UiRead.v060.dll')) {
+    Copy-Item -LiteralPath (Join-Path 'ui' $taskFile) -Destination $taskUiOutput -Force
+}
 $taskNativeOutput = Join-Path $taskOutput 'native'
 New-Item -ItemType Directory -Path $taskNativeOutput -Force | Out-Null
 if ($NativeDir) { foreach ($taskFile in @('csystem.dll','hs.dll','interception.dll','inject-util.exe')) {
