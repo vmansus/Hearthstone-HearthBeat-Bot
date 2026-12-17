@@ -1,6 +1,7 @@
 """Publish only exact verified artifacts built by the trusted main workflow."""
-import argparse,json,os,re,subprocess,tempfile
+import argparse,http.client,json,os,re,subprocess,time
 from pathlib import Path
+from urllib.parse import quote
 try:
     from .finalize_ci_release import digest
     from .check_change_policy import version_key
@@ -22,6 +23,26 @@ def api(endpoint,method='GET',body=None):
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
+def upload_asset(repository,release_id,path):
+    """Stream only the verified file to GitHub's numeric release endpoint."""
+    connection=http.client.HTTPSConnection('uploads.github.com',timeout=120)
+    endpoint='/repos/'+quote(repository,safe='/')+'/releases/'+str(int(release_id))+'/assets?name='+quote(path.name,safe='')
+    try:
+        connection.putrequest('POST',endpoint)
+        connection.putheader('Authorization','Bearer '+os.environ['GH_TOKEN'])
+        connection.putheader('Accept','application/vnd.github+json')
+        connection.putheader('User-Agent','HearthBeat-GitHub-Release')
+        connection.putheader('Content-Type','application/octet-stream')
+        connection.putheader('Content-Length',str(path.stat().st_size))
+        connection.endheaders()
+        with path.open('rb') as source:
+            for chunk in iter(lambda:source.read(1024*1024),b''):connection.send(chunk)
+        response=connection.getresponse();body=response.read()
+        if response.status!=201:raise RuntimeError('GitHub asset upload failed: HTTP '+str(response.status))
+        return json.loads(body)
+    finally:connection.close()
+
+
 def publish(directory):
     manifest=json.loads((directory/'release-manifest.json').read_text(encoding='utf8'))
     repository=os.environ['GITHUB_REPOSITORY'];sha=os.environ['GITHUB_SHA'];version=manifest['version'];version_key(version)
@@ -40,7 +61,8 @@ def publish(directory):
         if Path(name).name!=name or digest(directory/name)!=sha256:raise ValueError('Artifact hash mismatch: '+name)
     tag='v'+version
     releases=api('repos/'+repository+'/releases?per_page=100')
-    existing=next((r for r in releases if r['tag_name']==tag),None)
+    title='HearthBeat Bot '+version
+    existing=next((r for r in releases if r['tag_name']==tag or (r.get('draft') and r.get('name')==title)),None)
     if existing and existing['target_commitish']!=sha:raise ValueError('Version already exists for another commit; never overwrite a release.')
     notes='''**Use it at your own risk.** Experimental automation may cause account penalties, incorrect actions, losses or crashes. This project is not affiliated with Blizzard, NetEase or the recommendation provider.
 
@@ -49,20 +71,23 @@ Download the single Windows x64 EXE. Python, project components and OCR models a
 Built and verified entirely by GitHub Actions from commit `{sha}`. Unit tests, native ABI checks, payload privacy gates, isolated UI checks and packaged OCR loading passed. These checks do not establish correct live gameplay on every client version. The EXE is not Authenticode-signed. See SHA256SUMS.txt and the build provenance attestation.
 '''.format(sha=sha)
     if existing is None:
-        with tempfile.TemporaryDirectory() as temp:
-            note=Path(temp)/'notes.md';note.write_text(notes,encoding='utf8')
-            args=['release','create',tag,'--repo',repository,'--target',sha,'--title','HearthBeat Bot '+version,'--draft','--notes-file',str(note)]
-            if '-' in version:args+=['--prerelease']
-            call(*args)
-        existing=next(r for r in api('repos/'+repository+'/releases?per_page=100') if r['tag_name']==tag)
+        # The list/tag indexes may lag draft creation. The returned ID is the
+        # authority for uploads and publication, including temporary draft tags.
+        existing=api('repos/'+repository+'/releases','POST',dict(tag_name=tag,target_commitish=sha,
+            name=title,body=notes,draft=True,prerelease='-' in version))
     if existing['draft']:
         uploaded={a['name']:a for a in existing['assets']}
         for name,value in expected.items():
             if name in uploaded:
                 if uploaded[name].get('digest')!='sha256:'+value:raise ValueError('Existing draft asset differs; do not overwrite it.')
-            else:call('release','upload',tag,str(directory/name),'--repo',repository)
-    release=api('repos/'+repository+'/releases/'+str(existing['id']))
-    uploaded={a['name']:a for a in release['assets']}
+            else:
+                asset=upload_asset(repository,existing['id'],directory/name)
+                if asset.get('digest')!='sha256:'+value:raise ValueError('Uploaded asset hash mismatch: '+name)
+    for attempt in range(6):
+        release=api('repos/'+repository+'/releases/'+str(existing['id']))
+        uploaded={a['name']:a for a in release['assets']}
+        if set(uploaded)==set(expected):break
+        if attempt<5:time.sleep(2)
     if set(uploaded)!=set(expected):raise ValueError('Release asset inventory mismatch.')
     for name,value in expected.items():
         if uploaded[name].get('digest')!='sha256:'+value:raise ValueError('Uploaded asset hash mismatch: '+name)
