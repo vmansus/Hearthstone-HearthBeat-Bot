@@ -1,6 +1,8 @@
 # Experimental support status
 
-Source preparation version: 0.3.0-rc5. Experimental prerelease; not a stable release.
+Source preparation version: 0.3.0-rc6. Experimental prerelease; not a stable release.
+
+RC6 uses the release ID returned by GitHub draft creation instead of relying on an immediately updated tag/list index. Asset uploads and final digest checks stay bound to that ID; eventual inventory reads are retried before publication. Runtime action logic is unchanged.
 
 RC5 introduces protected PR gates, pinned hosted build workflows, source-only native reference contracts with ABI verification, and automatic main-commit-bound GitHub Releases. Runtime action logic is unchanged. The reference build has metadata compatibility checks; this is not evidence of a new full-game live test.
 

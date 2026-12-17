@@ -75,3 +75,33 @@ class PublishGuardTests(unittest.TestCase):
             (app/'_internal/Assembly-CSharp.dll').write_bytes(b'build-only contract')
             with patch('tools.package_payload.license_inventory'):
                 with self.assertRaisesRegex(ValueError,'may not be bundled'):package(app,root,root,root/'output','1.2.3')
+
+    def test_new_draft_uses_returned_id_when_tag_list_never_contains_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=self.fixture(directory);assets=[];calls=[]
+            draft=dict(id=123,draft=True,tag_name='untagged-temporary',assets=assets,target_commitish='a'*40,name='HearthBeat Bot 1.2.3-rc1')
+            def api(endpoint,method='GET',body=None):
+                calls.append((endpoint,method,body))
+                if endpoint.endswith('?per_page=100'):return []
+                if method=='POST':return draft
+                if method=='PATCH':
+                    self.assertEqual(endpoint,'repos/example/repo/releases/123')
+                    self.assertEqual(body['tag_name'],'v1.2.3-rc1')
+                    return dict(draft=False,html_url='https://github.com/example/repo/releases/tag/v1.2.3-rc1')
+                return draft
+            def upload(repository,release_id,path):
+                self.assertEqual((repository,release_id),('example/repo',123))
+                asset=dict(name=path.name,digest='sha256:'+hashlib.sha256(path.read_bytes()).hexdigest())
+                assets.append(asset);return asset
+            with patch.dict(os.environ,GITHUB_REPOSITORY='example/repo',GITHUB_SHA='a'*40,GITHUB_REF='refs/heads/main',GITHUB_EVENT_NAME='push',GITHUB_RUN_ID='1'),patch('tools.publish_github_release.api',side_effect=api),patch('tools.publish_github_release.upload_asset',side_effect=upload):
+                publish(root)
+            self.assertEqual(sum(endpoint.endswith('?per_page=100') for endpoint,_,_ in calls),1)
+            self.assertEqual(calls[-1][1],'PATCH')
+
+    def test_bad_uploaded_digest_keeps_draft_unpublished(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=self.fixture(directory)
+            draft=dict(id=123,draft=True,assets=[],target_commitish='a'*40)
+            with patch.dict(os.environ,GITHUB_REPOSITORY='example/repo',GITHUB_SHA='a'*40,GITHUB_REF='refs/heads/main',GITHUB_EVENT_NAME='push',GITHUB_RUN_ID='1'),patch('tools.publish_github_release.api',side_effect=[[],draft]) as api,patch('tools.publish_github_release.upload_asset',return_value=dict(digest='sha256:'+'0'*64)):
+                with self.assertRaisesRegex(ValueError,'Uploaded asset hash mismatch'):publish(root)
+                self.assertTrue(all(call.args[1]!='PATCH' for call in api.call_args_list if len(call.args)>1))
