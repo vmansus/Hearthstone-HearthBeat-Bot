@@ -1,0 +1,22 @@
+name: Source checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python tools/fetch_cards.py
+      - run: python -X utf8 -m unittest discover -s tests
+      - run: dotnet build src/native_ui/EmberArk.UiRead.csproj -c Release -o ui
+      - run: dotnet build src/native_ui/EmberArk.SessionTools.csproj -c Release -o ui
+      - run: python tools/verify_source_release.py
+      - run: python tools/audit_publication.py

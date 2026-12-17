@@ -1,0 +1,77 @@
+{
+  "payload": {
+    "choiceId": -1,
+    "data": [
+      {
+        "actionName": "play_minion",
+        "card": {
+          "ZONE_POSITION": 5,
+          "cardId": "CATA_566",
+          "cardName": "托维尔雕琢师"
+        },
+        "position": 3,
+        "target": {
+          "atk": 6,
+          "cardId": "JAIL_800",
+          "cardName": "穆格·兹伊",
+          "health": 7,
+          "position": 3
+        },
+        "using_disguised": 0
+      }
+    ],
+    "error": "",
+    "optionId": 24,
+    "status": 2,
+    "turnNum": 4
+  },
+  "hand": [
+    {
+      "entity_id": "1",
+      "card_id": "JAIL_803",
+      "zone_pos": 1,
+      "cardtype": "SPELL",
+      "name": "JAIL_803"
+    },
+    {
+      "entity_id": "2",
+      "card_id": "JAIL_801",
+      "zone_pos": 2,
+      "cardtype": "SPELL",
+      "name": "JAIL_801"
+    },
+    {
+      "entity_id": "3",
+      "card_id": "JAIL_800",
+      "zone_pos": 3,
+      "cardtype": "MINION",
+      "name": "JAIL_800"
+    },
+    {
+      "entity_id": "4",
+      "card_id": "DINO_406",
+      "zone_pos": 4,
+      "cardtype": "SPELL",
+      "name": "DINO_406"
+    },
+    {
+      "entity_id": "5",
+      "card_id": "CATA_566",
+      "zone_pos": 5,
+      "cardtype": "MINION",
+      "name": "CATA_566"
+    }
+  ],
+  "board": [
+    {
+      "entity_id": "b1",
+      "card_id": "BE_327t",
+      "zone_pos": 1
+    },
+    {
+      "entity_id": "b2",
+      "card_id": "CORE_EX1_096",
+      "zone_pos": 2
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+# HearthBeat Bot
+
+Hearthstone 自动对战助手：读取炉石盒子推荐，提供后台操作、卡组战绩和段位统计。HearthBeat 将 Hearthstone 与 heartbeat、beat 的含义结合。Windows x64，当前为实验性预发布版本。
+
+**Use it at your own risk.** 自动化可能触及游戏或平台规则，并带来账号处罚、误操作、掉分、客户端崩溃及数据丢失等风险；本项目不保证可用性或账号安全。请自行了解并遵守适用规则，自行承担使用后果。项目与 Blizzard、网易及炉石盒子没有官方隶属或合作关系。
+
+## 下载和使用
+
+在 [Releases](https://github.com/vmansus/Hearthstone-HearthBeat-Bot/releases) 下载最新的 `HearthBeat-Bot-版本号.exe`，无需另装 Python、DLL 或 OCR 模型。预发布包尚未签名，也未完成多台全新电脑验证。
+
+1. 关闭旧控制程序，打开炉石传说和网易炉石盒子，并开启盒子推荐。
+2. 运行 EXE，在“客户端与定时”确认炉石路径、卡组名称和模式。同名卡组选择首先匹配的一套。
+3. 在“自动对战”选择盒子通讯直读或 OCR，保存配置后点击开始。建议先用休闲模式验证。
+4. “本局后停止”等待结算后停止；“立即停止”请求停止当前自动任务。关闭主窗口会清理所属后台任务，保留游戏。
+
+仅支持构筑：标准排位、狂野排位和休闲；不提供酒馆战棋运行入口。操作绑定配置的客户端路径及 PID，设计为后台输入。实际兼容性仍取决于客户端、盒子版本与 Windows 环境。
+
+个人配置位于 `%LOCALAPPDATA%/EmberArk/ui_config.json`，战绩为同目录的 `statistics.sqlite3`，日志在 `logs/`。`EmberArk` 是保留旧数据的内部目录名。模型随 EXE 附带，资源展开至该目录的 `packages/<版本-哈希>/`。源码和默认发行包不包含开发者的配置、账号、日志或固定用户目录。
+
+## 单 EXE 发行方式
+
+最终用户只需一个 `HearthBeat-Bot-版本号.exe`。首次运行会自动展开内置依赖和 OCR 模型，配置与战绩保存在用户数据目录。它仍需要本机已安装炉石传说，并在盒子中开启推荐功能。不会自动开始对局。
+
+源码中的一键构建命令：`./tools/build_local_release.ps1`。完整构建、复用组件、流水线和本地验证步骤见 [docs/RELEASING.md](docs/RELEASING.md)。默认仅生成本地产物，不发布 GitHub Release。
+
+## 源码开发
+
+要求 Windows、Python 3.12。先安装依赖并显式下载卡牌元数据：
+
+```powershell
+py -3.12 -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
+.venv/Scripts/python.exe tools/fetch_cards.py
+.venv/Scripts/python.exe -X utf8 -m unittest discover -s tests
+.venv/Scripts/python.exe tools/verify_source_release.py
+```
+
+源码单元测试不连接游戏；需要编译产物的完整性检查单独启用。依赖已进行忽略现有安装的解析检查；这不等于在全新电脑上完成安装和实战验证。CI 配置随源码提供。
+
+## 本地构建
+
+要求 .NET SDK，以及本机炉石客户端的 Managed 目录。构建不下载或分发游戏程序集。
+
+```powershell
+./tools/build_emberark.ps1 -GameManagedDir 'C:/Program Files (x86)/Hearthstone/Hearthstone_Data/Managed'
+$env:EMBERARK_VERIFY_NATIVE = '1'
+.venv/Scripts/python.exe -X utf8 -m unittest tests.test_packaged_native_references
+```
+
+默认构建隔离客户端输入需要的本项目组件。`-NativeDir` 仅用于自行提供旧 MESSAGE 组件的兼容场景；单 EXE 发布候选包不携带这些外部 DLL。运行时需自行启动盒子并开启推荐功能。
+
+输出 `dist-emberark/EmberArk/EmberArk.exe`。程序绑定指定安装路径和客户端 PID，配置对战模式、卡组及推荐来源后启动。起止时间相同表示全天。统计与运行日志保存在 `%LOCALAPPDATA%/EmberArk`。
+
+## 验证边界
+
+当前支持范围与未验证项见 [docs/support-status.md](docs/support-status.md)。最近的地标恢复和续局超时修复仅有回归测试，仍需对应实战验证。源码中保留部分历史实验模块，不代表它们属于支持功能。自动操作可能因客户端、盒子接口变化或动画状态而暂不可执行。
+
+协议记录解析、事件状态归约与卡牌名称索引已按新接口实现；实体类、快照投影和自动化协调器仍在逐步重构。这份源码预览不代表全部模块已完成替换。
+
+## 源码导出
+
+```powershell
+.venv/Scripts/python.exe tools/export_source.py opensource/HearthBeat-Bot-source.zip
+```
+
+导出使用显式清单，不包含个人配置、日志、数据库、模型缓存、游戏程序集及外部二进制。测试夹具随源码提供；`cards.json` 由使用者在设置阶段下载。构建会自动扫描个人路径、密钥模式、编译缓存和发行内容；检查详情见 [docs/PUBLICATION.md](docs/PUBLICATION.md)。这些检查不能证明软件零缺陷或百分之百没有风险。
+
+开发约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告见 [SECURITY.md](SECURITY.md)，依赖边界见 [docs/dependency-provenance.md](docs/dependency-provenance.md)。已有代码来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，许可文本见 [LICENSE](LICENSE)。

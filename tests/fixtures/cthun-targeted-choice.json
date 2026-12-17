@@ -1,0 +1,71 @@
+[
+  {
+    "choiceId": -1,
+    "data": [
+      {
+        "actionName": "play_special",
+        "card": {
+          "ZONE_POSITION": 7,
+          "cardId": "BE_778",
+          "cardName": "凌空守望"
+        },
+        "using_disguised": 0
+      }
+    ],
+    "error": "",
+    "optionId": 57,
+    "status": 2,
+    "turnNum": 7
+  },
+  {
+    "choiceId": 11,
+    "data": [
+      {
+        "actionName": "choice",
+        "target": {
+          "ZONE_POSITION": 3,
+          "cardId": "BE_013t3",
+          "cardName": "克苏恩的凝视"
+        }
+      }
+    ],
+    "error": "",
+    "optionId": -1,
+    "status": 2,
+    "turnNum": 7
+  },
+  {
+    "choiceId": 12,
+    "data": [
+      {
+        "actionName": "choice",
+        "opp-target": {
+          "ZONE_POSITION": 3,
+          "cardId": "BE_204",
+          "cardName": "滑行者巨怪"
+        }
+      }
+    ],
+    "error": "",
+    "optionId": -1,
+    "status": 2,
+    "turnNum": 7
+  },
+  {
+    "choiceId": 13,
+    "data": [
+      {
+        "actionName": "choice",
+        "target": {
+          "ZONE_POSITION": 1,
+          "cardId": "BE_013t1",
+          "cardName": "克苏恩的愤怒"
+        }
+      }
+    ],
+    "error": "",
+    "optionId": -1,
+    "status": 2,
+    "turnNum": 7
+  }
+]

@@ -1,0 +1,49 @@
+"""Curated source export, excluding local diagnostics, credentials and binaries."""
+from pathlib import Path
+import argparse
+import zipfile
+
+ROOT=Path(__file__).resolve().parents[1]
+ROOT_FILES={'desktop_app.py','main.py','FSM_action.py','click.py','get_screen.py',
+    'log_op.py','log_state.py','power_log.py','print_info.py','json_op.py',
+    'strategy.py','strategy_entity.py','manual_controller.py','web_ui.py',
+    'requirements.txt','requirements-dev.txt','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
+    'CONTRIBUTING.md','SECURITY.md','.gitignore','EmberArk.spec','EmberArk.OneFile.spec','release_launcher.py'}
+
+
+def source_files():
+    files=[ROOT/name for name in sorted(ROOT_FILES)]
+    for directory in ('src','constants','tests'):
+        files.extend(path for path in (ROOT/directory).rglob('*.py') if '__pycache__' not in path.parts)
+    files.extend(path for path in (ROOT/'web').rglob('*') if path.suffix in ('.html','.css','.js'))
+    files.append(ROOT/'docs/architecture.md')
+    files.append(ROOT/'docs/support-status.md')
+    files.append(ROOT/'docs/dependency-provenance.md')
+    files.append(ROOT/'docs/RELEASING.md')
+    files.append(ROOT/'docs/PUBLICATION.md')
+    files.append(ROOT/'tools/publication-upstream-metadata.json')
+    files.extend(path for path in (ROOT/'tests/fixtures').rglob('*') if path.suffix in ('.json','.txt'))
+    files.extend((ROOT/'.github').rglob('*.yml'))
+    files.extend((ROOT/'src/native_ui').glob('*.cs'))
+    files.extend((ROOT/'src/native_ui').glob('*.csproj'))
+    files.extend((ROOT/'src/native_ui').glob('*.props'))
+    files.extend((ROOT/'assets'/name) for name in ('hearthbeat.svg','hearthbeat.ico','hearthbeat.png'))
+    for name in ('build_emberark.ps1','build_ui_reader.ps1','export_source.py','fetch_cards.py','verify_source_release.py',
+                 'build_local_release.ps1','build_runtime_from_bundle.py','package_payload.py','prepare_ocr_models.py',
+                 'verify_components.py','finish_local_release.py','verify_single_exe.py','audit_publication.py','build_brand_assets.py'):files.append(ROOT/'tools'/name)
+    return files
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('output',type=Path)
+    args=parser.parse_args()
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    with zipfile.ZipFile(args.output,'w',zipfile.ZIP_DEFLATED) as archive:
+        for path in source_files():
+            if not path.is_file():raise FileNotFoundError('Required source file missing: '+str(path))
+            archive.write(path,'HearthBeat-Bot/'+path.relative_to(ROOT).as_posix())
+    print(args.output.resolve())
+
+
+if __name__=='__main__':main()

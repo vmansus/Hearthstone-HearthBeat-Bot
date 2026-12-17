@@ -1,0 +1,106 @@
+import copy
+from dataclasses import replace
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock
+from src.match_options import MatchOptions
+from src.natural_behavior import NaturalBehavior
+from src.window_geometry import WindowGeometry
+
+class NaturalBehaviorTests(unittest.TestCase):
+ def setUp(self):
+  self.clock=0.
+  self.ui=dict(width=1000,height=600,game_ready=True,is_my_turn=False,game_busy=False,
+      hand=[dict(active=True,entity_id='hand',point=dict(x=200,y=540,z=20))],
+      board=[],enemy_board=[],hero=dict(active=True,point=dict(x=500,y=500,z=20)),
+      emotes=dict(shown=False),choice=dict(shown=False),target_mode=False)
+  self.reader=Mock();self.reader.snapshot.side_effect=lambda _:copy.deepcopy(self.ui)
+  self.inputs=Mock();self.inputs.is_isolated=True
+  self.geometry=WindowGeometry(5,(100,100,1100,700),144)
+  self.rng=Mock();self.rng.uniform.return_value=.5;self.rng.random.return_value=.9;self.rng.choice.side_effect=lambda values:values[0]
+  self.behavior=NaturalBehavior(self.reader,self.inputs,lambda:self.geometry,clock=lambda:self.clock,rng=self.rng)
+  self.options=replace(MatchOptions(),natural_enabled=True)
+  self.state=NS(is_my_turn=False,is_end=False,game_generation=1,game_num_turns_in_play=4)
+ def due(self):
+  self.behavior.tick(self.state,self.options);self.clock=20
+  self.behavior.tick(self.state,self.options)
+ def test_disabled_performs_no_ui_read_rng_or_input(self):
+  self.behavior.tick(self.state,MatchOptions())
+  self.reader.snapshot.assert_not_called();self.rng.uniform.assert_not_called()
+  self.inputs.move.assert_not_called();self.inputs.click.assert_not_called()
+ def test_player_turn_or_pending_action_never_gets_idle_input(self):
+  for busy,own in ((True,False),(False,True)):
+   self.setUp();self.state.is_my_turn=own
+   self.behavior.tick(self.state,self.options,busy=busy)
+   self.reader.snapshot.assert_not_called();self.inputs.move.assert_not_called();self.inputs.click.assert_not_called()
+ def test_hover_only_moves_without_clicking_cards(self):
+  self.due();self.inputs.move.assert_called_once_with(5,(200,540))
+  self.inputs.click.assert_not_called()
+  self.clock=21;self.behavior.tick(self.state,self.options)
+  self.inputs.move.assert_called_with(5,(500,200))
+ def test_live_client_turn_overrides_stale_log_turn(self):
+  self.ui['is_my_turn']=True;self.due()
+  self.inputs.move.assert_not_called();self.inputs.click.assert_not_called()
+ def test_choice_held_card_target_mode_and_animation_prevent_idle(self):
+  for extra in (dict(choice=dict(shown=True)),dict(held_card=dict(entity_id='x')),
+                dict(target_mode=True),dict(game_busy=True),dict(selected_source='x'),
+                dict(assemble=dict(shown=True)),dict(rewind=dict(shown=True))):
+   self.setUp();self.ui.update(extra);self.due()
+   self.inputs.move.assert_not_called();self.inputs.click.assert_not_called()
+ def test_only_isolated_backend_can_receive_input(self):
+  self.inputs.is_isolated=False;self.due();self.reader.snapshot.assert_not_called()
+ def test_resize_skips_stale_ui_and_uses_fresh_projection(self):
+  self.ui['width']=900;self.due();self.inputs.move.assert_not_called()
+  self.ui['width']=1000;self.ui['hand'][0]['point']['x']=350
+  self.behavior.tick(self.state,self.options);self.inputs.move.assert_called_once_with(5,(350,540))
+ def test_missing_or_offscreen_points_never_produce_clicks(self):
+  self.options=replace(self.options,natural_board=False,natural_idle=False)
+  self.ui['hand'][0]['point']['x']=1001;self.due()
+  self.inputs.move.assert_not_called();self.inputs.click.assert_not_called()
+ def test_no_selected_idle_behaviors_produces_no_input(self):
+  self.options=replace(self.options,natural_hand=False,natural_board=False,natural_idle=False)
+  self.due();self.inputs.move.assert_not_called();self.inputs.click.assert_not_called()
+ def open_emote(self):
+  self.options=replace(self.options,natural_emote_enabled=True)
+  self.rng.random.return_value=.0;self.due()
+  self.inputs.click.assert_called_once_with(5,(500,500),'right')
+  self.ui['emotes']=dict(shown=True,blocked=False,options=[dict(type='THANKS',active=True,point=dict(x=300,y=350,z=20))])
+ def test_emote_uses_live_button_and_is_limited_to_one_attempt_per_game(self):
+  self.open_emote();self.clock=20.2;self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_called_with(5,(300,350),'left')
+  self.ui['emotes']['shown']=False
+  self.clock=60;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,2)
+ def test_turn_start_cancels_owned_menu_before_play_and_does_not_send_emote(self):
+  self.open_emote();self.state.is_my_turn=True;self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_called_with(5,(500,200),'right')
+  self.assertIsNone(self.behavior.phase)
+  self.assertFalse(self.behavior.sent_emote)
+ def test_disabling_cleans_up_owned_menu_once(self):
+  self.open_emote();self.behavior.tick(self.state,MatchOptions())
+  self.inputs.click.assert_called_with(5,(500,200),'right')
+  self.reader.reset_mock();self.inputs.reset_mock()
+  self.behavior.tick(self.state,MatchOptions())
+  self.reader.snapshot.assert_not_called();self.inputs.click.assert_not_called()
+ def test_external_menu_is_not_closed_or_selected(self):
+  self.ui['emotes']['shown']=True;self.due();self.inputs.click.assert_not_called()
+ def test_optional_failures_do_not_escape_or_retry_every_tick(self):
+  self.behavior.tick(self.state,self.options);self.clock=20
+  self.reader.snapshot.side_effect=RuntimeError('ui unavailable')
+  self.behavior.safe_tick(self.state,self.options)
+  calls=self.reader.snapshot.call_count
+  self.clock=21;self.behavior.safe_tick(self.state,self.options)
+  self.assertEqual(self.reader.snapshot.call_count,calls)
+ def test_option_validation_and_round_trip(self):
+  self.assertEqual(MatchOptions.from_dict(self.options.as_dict()),self.options)
+  for data in (dict(natural_enabled=1),dict(natural_frequency='invalid'),dict(natural_emote='invalid')):
+   with self.assertRaises(ValueError):MatchOptions.from_dict(data)
+
+ def test_failed_menu_cleanup_cannot_block_successive_player_ticks(self):
+  self.open_emote();self.state.is_my_turn=True
+  self.reader.snapshot.side_effect=RuntimeError('unavailable')
+  self.behavior.safe_tick(self.state,self.options)
+  calls=self.reader.snapshot.call_count
+  for i in range(10):self.behavior.safe_tick(self.state,self.options)
+  self.assertEqual(self.reader.snapshot.call_count,calls)
+  self.assertIsNone(self.behavior.phase)

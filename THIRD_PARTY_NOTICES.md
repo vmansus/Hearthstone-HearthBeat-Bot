@@ -1,0 +1,33 @@
+# 第三方来源
+
+## HSLegendArriver
+
+来源：https://github.com/piratedota/HSLegendArriver
+
+对照基线：`1d970b99a9fb1dbd1055cc1c73628658ac9165dd`。
+
+本项目仍包含其实体模型、策略、自动化协调及兼容输入相关代码和修改。协议记录解析、事件状态归约与卡牌名称索引已改为新的模块实现，仍通过兼容接口接入。上游 MIT 许可文本保留在根目录 `LICENSE`。上游文件中的版权行原文为 `Copyright <YEAR> <COPYRIGHT HOLDER>`；本项目未替作者补造版权人或年份。
+
+## Hearthstone-Script 原生输入依赖
+
+来源：https://github.com/xjw580/Hearthstone-Script
+
+本地 MESSAGE 适配器加载用户提供的原生组件。公开源码导出不包含 `csystem.dll`、`hs.dll`、`interception.dll`、`inject-util.exe` 或其安装包。不得将“不包含源码”误解为无需核对二进制依赖的分发许可；在许可与发布条件核实完成前，不将这些文件放入公开发行物。
+
+本适配器不启用原生组件中的反作弊相关接口。
+
+## 卡牌与游戏数据
+
+`cards.json` 使用 HearthstoneJSON 元数据（https://hearthstonejson.com/）。游戏名称、卡牌文本、图片与其他资产归各自权利人所有。公开源码导出默认不包含卡牌图片和本地游戏资产。
+
+## Python 依赖
+
+第三方 Python 包遵循各自许可，依赖清单见 `requirements.txt`。二进制包中 `third-party-licenses/` 包含从已安装分发中收集的许可文本与版本清单，Python 运行时附带其许可文本。该清单不改变第三方许可，也不承诺对所有用途的法律适用性。
+
+- PaddleOCR / PaddlePaddle：Apache-2.0；随包提供 OCR 权重与依赖许可文本。来源：https://github.com/PaddlePaddle/PaddleOCR 和 https://github.com/PaddlePaddle/Paddle 。
+- Frida：wxWindows Library Licence 3.1；原文及二进制使用例外随包保留。来源：https://github.com/frida/frida/blob/main/COPYING 。未修改其二进制依赖。
+- PyInstaller：GPL 与构建程序分发例外，部分文件 Apache-2.0；具体见 https://pyinstaller.org/en/stable/license.html 。构建工具的例外不替代其他依赖的许可。
+
+## 项目标志
+
+`assets/hearthbeat.svg` 及由其几何数据生成的 PNG/ICO 为本项目原创炉火/心跳图形，随项目 MIT 许可发布。它们不是炉石传说官方标志。

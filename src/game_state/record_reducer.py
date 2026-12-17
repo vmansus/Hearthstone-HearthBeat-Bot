@@ -1,0 +1,114 @@
+"""Apply protocol records through a small, explicit state transition boundary."""
+from constants import constants as k
+from src.game_state.power_records import RESET_GAME, FULL_UPDATE
+
+_DEFAULT_NAMES = {'', 'YOURNAME#1234', 'ChangeThis#54321'}
+
+
+def _named_player(state, reference, local_name):
+    candidates = [player for player, name in state.player_names.items()
+                  if name.casefold() == reference.casefold()]
+    if len(candidates) == 1:
+        return state.player_id_map_dict.get(candidates[0])
+    if local_name not in _DEFAULT_NAMES and local_name and local_name in reference:
+        return state.player_id_map_dict.get(state.my_player_id)
+    return None
+
+
+def apply_record(state, record, factories, local_name):
+    """Return False when a record cannot yet be attached to a known entity."""
+    event, data = record.line_type, record.info_dict
+    if event == RESET_GAME:
+        state.begin_timeline_reset()
+    elif event == FULL_UPDATE:
+        state.update_full_entity(data['entity'], data['card'])
+    elif event == k.LOG_LINE_TAG and state._full_update_entity is not None:
+        state.update_full_tag(data['tag'], data['value'])
+    else:
+        state._full_update_entity = state._full_update_id = None
+        if state._resetting and event in (k.LOG_LINE_BLOCK_START, k.LOG_LINE_BLOCK_END):
+            state._reset_depth += 1 if event == k.LOG_LINE_BLOCK_START else -1
+            state._resetting = state._reset_depth != 0
+        if event == k.LOG_LINE_CREATE_GAME:
+            state.flush()
+        elif event == k.LOG_LINE_GENERAL_CHOICE_START:
+            state.clear_general_choice()
+            state.general_choice_id = data['choice_id']
+        elif event == k.LOG_LINE_GENERAL_CHOICE_ENTITY:
+            if state.general_choice_id is not None:
+                owner = data['player']
+                if state.general_choice_player not in (None, owner):
+                    state.clear_general_choice()
+                else:
+                    state.general_choice_player = owner
+                    index = data['index']
+                    state.general_choice_indexes.add(index)
+                    state.general_choice_cards[index] = dict(entity_id=data.get('entity_id'), card_id=data.get('card_id', ''))
+        elif event in (k.LOG_LINE_GENERAL_CHOICE_READY, k.LOG_LINE_GENERAL_CHOICE_RESOLVED):
+            if state.general_choice_id == data['choice_id']:
+                if event == k.LOG_LINE_GENERAL_CHOICE_READY:
+                    state.general_choice_ready = True
+                else:
+                    state.clear_general_choice()
+        elif event in factories:
+            identity = data['entity']
+            entity = factories[event](data)
+            state.current_update_id = identity
+            if event == k.LOG_LINE_PLAYER_ENTITY:
+                state.add_player_entity(identity, data['player'], entity)
+            elif event == k.LOG_LINE_GAME_ENTITY:
+                state.set_game_entity(identity, entity)
+            else:
+                state.add_entity(identity, entity)
+        elif event in (k.LOG_LINE_SHOW_ENTITY, k.LOG_LINE_CHANGE_ENTITY):
+            entity = state.entity_dict.get(data['entity'])
+            if entity is None:
+                return False
+            entity.update_card_id(data['card'])
+            state.current_update_id = data['entity']
+        elif event == k.LOG_LINE_TAG_CHANGE:
+            reference = data['entity']
+            if reference == 'GameEntity':
+                identity = state.game_entity_id
+            elif isinstance(reference, str) and reference.isdigit():
+                identity = reference
+            elif isinstance(reference, str):
+                identity = _named_player(state, reference, local_name)
+                if identity not in state.player_id_map_dict.values():
+                    return False
+                if identity == state.my_entity_id:
+                    state.my_name = reference
+                elif identity == state.oppo_entity_id:
+                    state.oppo_name = reference
+            else:
+                return False
+            entity = state.entity_dict.get(identity)
+            if entity is None:
+                return False
+            entity.set_tag(data['tag'], data['value'])
+        elif event == k.LOG_LINE_TAG:
+            entity = state.entity_dict.get(state.current_update_id)
+            if entity is None:
+                return False
+            if (state.my_player_id == '0' and data['tag'] == 'CARDTYPE'
+                    and data['value'] not in {'HERO', 'HERO_POWER', 'PLAYER', 'GAME'}
+                    and 'CONTROLLER' in entity.tag_dict):
+                state.my_player_id = entity.query_tag('CONTROLLER')
+                state.sync_opponent_identity()
+            entity.set_tag(data['tag'], data['value'])
+        elif event == k.LOG_LINE_PLAYER_ID:
+            player, name = data['player'], data['name']
+            state.player_names[player] = name
+            local = None
+            if local_name not in _DEFAULT_NAMES and name.casefold() == local_name.casefold():
+                local = player
+            elif len(state.player_names) == 2:
+                identified = [identity for identity, value in state.player_names.items()
+                              if value and not value.casefold().startswith('unknown ')]
+                if len(identified) == 1:
+                    local = identified[0]
+            if local is not None:
+                state.my_player_id = local
+                state.sync_opponent_identity()
+    state.revision += 1
+    return True

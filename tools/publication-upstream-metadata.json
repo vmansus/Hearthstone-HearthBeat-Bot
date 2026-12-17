@@ -1,0 +1,450 @@
+{
+  "schema": 1,
+  "scope": "Only upstream build paths; never builder private markers or credentials.",
+  "files": {
+    "EmberArk/_internal/frida/_frida.pyd": {
+      "sha256": "74e1029757fda328242da1b16b31d3820e186e27a7ba1b3c19d022d501c521c2",
+      "wheel": "frida-17.30.1-cp37-abi3-win_amd64.whl",
+      "wheel_sha256": "6bc870624b7abcf4d7a7d641e28e8baa3467c0c79d044d3d106dff687fe1d34d",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/numpy-2.5.2.dist-info/DELVEWHEEL": {
+      "sha256": "e99635f3ccc3001ca8024a9f38b47f2c2713868840e8dc4038b90ef29b42af1b",
+      "wheel": "numpy-2.5.2-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "28ac63476ec7651484215ee7fa15a1f78b57c14621f01e392afe17b9a1390ce4",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/pydantic_core/_pydantic_core.cp312-win_amd64.pyd": {
+      "sha256": "4e5d4f530f6b453112b1d27186c94710c275d19cf765c1f212d9285d032ed2a4",
+      "wheel": "pydantic_core-2.50.5-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "baa107902f8e38011a5f79836d905eb6bfaac1d4b0bd09fc86509b711d0b09c8",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/interpolate/_rgi_cython.cp312-win_amd64.pyd": {
+      "sha256": "430673f962ef25cdfe4587915541fc843ab77c99756af741d1cdf6c9dfe12cdf",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/io/matlab/_mio5_utils.cp312-win_amd64.pyd": {
+      "sha256": "929ab5a1bb59f8c1c824db0335b996cf82f6884966c5e5ea30ec5db7aaa700d0",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/io/matlab/_mio_utils.cp312-win_amd64.pyd": {
+      "sha256": "f06907f32f6213fe5ceaabf0d3fbbd89871a3f77dfe2d75abf938fe001dc47d1",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/linalg/_decomp_interpolative.cp312-win_amd64.pyd": {
+      "sha256": "cd4acc7a49f36691c2aeaa128cbe2bcaa8f85ac71b8cf131ea58ef1291b00166",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/linalg/_decomp_update.cp312-win_amd64.pyd": {
+      "sha256": "2bf6c314edd1a8bf354f238415f3295ae464fde97e1f276ca7efcdc177afe546",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/ndimage/_ni_label.cp312-win_amd64.pyd": {
+      "sha256": "94e09844b8a3371f1b523a0aa2ce32ada0e3627456afd1e785c5a5e67849a27a",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/optimize/_bglu_dense.cp312-win_amd64.pyd": {
+      "sha256": "f1932732b5384833a4d36b4ab715e79d36c941d538ad9379445ede7dca77c7ec",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/optimize/_moduleTNC.cp312-win_amd64.pyd": {
+      "sha256": "b6d7facc4f94f9c07bade87ad7e9a096a4b112a2ca56fea9b4bc19ded68d0959",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/optimize/_trlib/_trlib.cp312-win_amd64.pyd": {
+      "sha256": "5a24ca0f7984cfce5ab7b0de61bd4d4f61593d1da1817d4cd168061cee3bc99c",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/signal/_peak_finding_utils.cp312-win_amd64.pyd": {
+      "sha256": "275f93bef335982cd28089ef7f234585828f0fd6e4ee4400a467ebe768f0e2c3",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/signal/_sosfilt.cp312-win_amd64.pyd": {
+      "sha256": "2ce1f4f1039e89a75d2d181c313ce80fac8eb285b8c33c0ca2ed8c4cb11f516c",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/signal/_upfirdn_apply.cp312-win_amd64.pyd": {
+      "sha256": "b4e7ccb7cf4cf5af0d0c774e1e64ffe8e525028df3be2755e6ef30c7d18ab9ff",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/_csparsetools.cp312-win_amd64.pyd": {
+      "sha256": "aed673d21bb62c5c21448c954439522629e6aeba99e031ca60f45731358d2162",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/csgraph/_flow.cp312-win_amd64.pyd": {
+      "sha256": "ce057155684ca47b9d27c0f7385e272eae38ea433d642e5c357333cdc7528d04",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/csgraph/_matching.cp312-win_amd64.pyd": {
+      "sha256": "9023df3bdaeb6aedb9a10803c14e10cb12afdc58c29e82c753bb364426138a6f",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/csgraph/_min_spanning_tree.cp312-win_amd64.pyd": {
+      "sha256": "18425046fb2de5d66e0c2505ce117ffd8cdd2dc205dfa8b01764f4c2ebccc5ac",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/csgraph/_reordering.cp312-win_amd64.pyd": {
+      "sha256": "573cf78e0d4a66fd11b49b2a33ed020503afb4aece6d703ad08e4830226b6418",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/csgraph/_shortest_path.cp312-win_amd64.pyd": {
+      "sha256": "c26246270d52776546da89396c8126c906d8b6fe9dfb9c011915e1cfa47f4a6c",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/csgraph/_tools.cp312-win_amd64.pyd": {
+      "sha256": "d0f89d2f11afeea1d8ee26b2ff68daebbef7060306e6befc05cadca870a8b09b",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/sparse/csgraph/_traversal.cp312-win_amd64.pyd": {
+      "sha256": "4051d206a9080264c95ed2c76e060abd2a7631b34f3a1a4f4fdf7cf0842ad8e1",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/spatial/_ckdtree.cp312-win_amd64.pyd": {
+      "sha256": "c7ba13c929c2cc4cf29bec12c35176575dfcd7ab52af3ad850d8262bce0e1cab",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/spatial/_hausdorff.cp312-win_amd64.pyd": {
+      "sha256": "e475c94dbb2e89a0349135be436579c718ba51a288709e183f33ba4a3a4c4698",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/spatial/_qhull.cp312-win_amd64.pyd": {
+      "sha256": "0fda7b02882cf95ac6e870b4472837366afe8bb45da148c9c7a91fe7f8678f47",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/spatial/_voronoi.cp312-win_amd64.pyd": {
+      "sha256": "c77df5feaf55ab9c54ef5290e6d5af51e3b92729841ea9db1c6ea9f21410cc84",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/spatial/transform/_rigid_transform_cy.cp312-win_amd64.pyd": {
+      "sha256": "7243e5be688306c3c024aef4372e8b7cbcb17880edce50838815d55758eec7b1",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/spatial/transform/_rotation_cy.cp312-win_amd64.pyd": {
+      "sha256": "3f9c4835b41355056dfc8e9a0070931edd5f7866063ef9623338a20411f14cd9",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/special/_ellip_harm_2.cp312-win_amd64.pyd": {
+      "sha256": "86df2b3aa07f1fb3fa2849d63a0cc133099a518bf164465360099b1f088c5fe5",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/special/_specfun.cp312-win_amd64.pyd": {
+      "sha256": "57218e37f6c0ac1da054745868e6e962e210013aa50d614c80850599a1ee9629",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/special/_ufuncs.cp312-win_amd64.pyd": {
+      "sha256": "4ee53d84cd5fff84e7c82292aa3e986a91f0309b1952ae800fcb2af68fb2161d",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/special/_ufuncs_cxx.cp312-win_amd64.pyd": {
+      "sha256": "11a9cdb4608a02bfef01f68f73aa033ba0e6474a2d9527cd300f0410e9c87f46",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/stats/_ansari_swilk_statistics.cp312-win_amd64.pyd": {
+      "sha256": "6bd2d42b8e6d22a1d4c4ec4af90aee02b8dc6fbaeb0acd62a6319c0797d4b3d5",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/stats/_biasedurn.cp312-win_amd64.pyd": {
+      "sha256": "6cd89cd9c564e82d07576ccfc7c9447df4ed2e4efce6060228ea6198dcb5d6e7",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/stats/_qmc_cy.cp312-win_amd64.pyd": {
+      "sha256": "46cd196028df91704be4ea927178425cb5d83b5041c8cd190163fe038c8ced29",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/stats/_rcont/rcont.cp312-win_amd64.pyd": {
+      "sha256": "fcfeb902482d2ed3f1cf8733c0e86df4fa9210b51e18bd39b3b34b1e1bace8b9",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/stats/_sobol.cp312-win_amd64.pyd": {
+      "sha256": "ee5fcd62c8d7f327aaff3d43ee84ac95d5c507ffcfa795d2eeaba615a33f504a",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/scipy/stats/_stats.cp312-win_amd64.pyd": {
+      "sha256": "93d050e77912aec0db0cae5d283298a3c0c69910e7e8918a2043e877a632d3a9",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/shapely/_geometry_helpers.cp312-win_amd64.pyd": {
+      "sha256": "707cb47e19233d313681192f086b22268e72b98adcc21c41e131891c51569180",
+      "wheel": "shapely-2.2.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "90895df6542ae039fc6557dec6194e3509e883fbd6f5788e3c3e7a38fe46b257",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/shapely/_geos.cp312-win_amd64.pyd": {
+      "sha256": "5de4fb9704e89549eab873cc7b0e92b49e602d407f61d8eb8d2575a67edd83cd",
+      "wheel": "shapely-2.2.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "90895df6542ae039fc6557dec6194e3509e883fbd6f5788e3c3e7a38fe46b257",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/_shared/geometry.cp312-win_amd64.pyd": {
+      "sha256": "bbf43a358c758a7f3697980bbe802951789c6e584ccfe3d7de2b7ac34ad39807",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/draw/_draw.cp312-win_amd64.pyd": {
+      "sha256": "b0ca75b580cdf55befde002ecfbe39603f1ed0aba1a25aaaf36baefb80996c3d",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/feature/_cascade.cp312-win_amd64.pyd": {
+      "sha256": "ad1195bd248624857902af2d802131e6803d9992be7fccb027e6990b501138cd",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/feature/_hoghistogram.cp312-win_amd64.pyd": {
+      "sha256": "212c6824be7f6c7c4b35bed8a75bf51cff9ecd38dcec1bf6af8a5fdeada2220b",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/feature/_texture.cp312-win_amd64.pyd": {
+      "sha256": "a0f4e0300679466d4c04027e2d5892bcfdd6b8e6e660bbb3a39ff0bc11150d36",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/feature/censure_cy.cp312-win_amd64.pyd": {
+      "sha256": "ae611f8d1d9d188196f987efeb0045ff3e1f146f2fc19188b261ec7ef41c10df",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/feature/corner_cy.cp312-win_amd64.pyd": {
+      "sha256": "45b1058c47c4820aa17d101269971e495fed177b0cb97c23d6c37d8d973b13ba",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/filters/_multiotsu.cp312-win_amd64.pyd": {
+      "sha256": "f7cfb242d242c9a9d8d18f06256db8003ae9e902c3782b3d839866e266f91fe5",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/filters/rank/bilateral_cy.cp312-win_amd64.pyd": {
+      "sha256": "83fbb294c3ee8a2847b7c0349c90c75faf2731c84938f265b04c65f5427637f1",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/filters/rank/core_cy.cp312-win_amd64.pyd": {
+      "sha256": "7cc27c1ab9c602a8935fb6571b09798957d1b773bde6ae53bb120fa448748142",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/filters/rank/core_cy_3d.cp312-win_amd64.pyd": {
+      "sha256": "a2f718a92cdd5b01f15b828d9f8daaf18179f1743ee36663bc250118f2b79a7a",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/filters/rank/generic_cy.cp312-win_amd64.pyd": {
+      "sha256": "fbf1b974572f04d2bbe1fde07bfa699cdc92b55cdc5a181a60875c6475630d49",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/filters/rank/percentile_cy.cp312-win_amd64.pyd": {
+      "sha256": "2629f1a566e5fdf3fb946c0e1f0b46da61556b8721da6d0966795dc1a55750a4",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/measure/_ccomp.cp312-win_amd64.pyd": {
+      "sha256": "d4721b8283744e7711ab36c434986fd08bd700bff66742801079de3b5acaa8c4",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/measure/_find_contours_cy.cp312-win_amd64.pyd": {
+      "sha256": "8c5fb25f29439be2eab3af1b31136aa4288178c74855ae3390aca79b39ee39eb",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/measure/_marching_cubes_lewiner_cy.cp312-win_amd64.pyd": {
+      "sha256": "ec08b5e0043f97a8e02524040365a4b3af91cd221f45a6c1e4332fbbf4b83c05",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/measure/_moments_cy.cp312-win_amd64.pyd": {
+      "sha256": "f9da8dbd098db60e994bbc7b37f909e422015c263cca96d64d822b0456ba4d59",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/measure/_pnpoly.cp312-win_amd64.pyd": {
+      "sha256": "f752a9fc72ac3564f92afea41808b549eb27225ec7ecaa73ac6ca174cd22a24a",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/morphology/_convex_hull.cp312-win_amd64.pyd": {
+      "sha256": "8a09f3fff2defb8a9339e63cc2f760c017f333e565da69566d105a256d5bd8ed",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/morphology/_extrema_cy.cp312-win_amd64.pyd": {
+      "sha256": "9130c97e0a7051614d3d995eee9587c5f94cef0daf819838b3a70d4135458ce4",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/morphology/_flood_fill_cy.cp312-win_amd64.pyd": {
+      "sha256": "e2570839a51ddb1cefc4f99becbe198b08ba6c6fa38500a349bba41ba370b1a4",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/morphology/_grayreconstruct.cp312-win_amd64.pyd": {
+      "sha256": "ebd80fb8ff228be0984f040b84d73660b0875596465684c3bdbe4f44a25d9726",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/morphology/_max_tree.cp312-win_amd64.pyd": {
+      "sha256": "e73c441491570388aef186adcc67ab02d1e4c63b776f770e19c5932d3193f428",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/morphology/_skeletonize_various_cy.cp312-win_amd64.pyd": {
+      "sha256": "78387622d4f584c1680c389a7f3605ffde77505ce511156d99e96207fc1a65e0",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/restoration/_denoise_cy.cp312-win_amd64.pyd": {
+      "sha256": "43d6c8a64ab0139224c8b1ddddecdabd3aea15381dc71ffe28180f45a02079ae",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/restoration/_nl_means_denoising.cp312-win_amd64.pyd": {
+      "sha256": "1a72e8fa638263de6e81c7e4e724d3ec3770a77113bb8e4f5b02b44525c9c8a5",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/transform/_hough_transform.cp312-win_amd64.pyd": {
+      "sha256": "bfb04b0f40d4d3e9dffc91a60c053f9f9428fd0821188350f768e805db4243c2",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/transform/_radon_transform.cp312-win_amd64.pyd": {
+      "sha256": "ec3395629cda23597c34d4dba5242b60fa5a43546f94acb1c3336d38119a1ed4",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/skimage/transform/_warps_cy.cp312-win_amd64.pyd": {
+      "sha256": "70fed08664a2f542fe29e81a77b49e631525f54b67cd9f3f93055c437124b2d3",
+      "wheel": "scikit_image-0.26.0-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "abed017474593cd3056ae0fe948d07d0747b27a085e92df5474f4955dd65aec0",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/windows_capture-2.0.1.dist-info/sboms/windows-capture-python.cyclonedx.json": {
+      "sha256": "27e16acaf7c98f77efaf4165fe787c8ce961d6437f1338cf15cb3acd951b3b50",
+      "wheel": "windows_capture-2.0.1-cp39-abi3-win_amd64.whl",
+      "wheel_sha256": "209c2318e2168802b9afd1005e99499639e8835e71a1e188a3ddc77c7ccc3f04",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "EmberArk/_internal/windows_capture/windows_capture.pyd": {
+      "sha256": "9464e5a6a05e980418eeab6b3a774441b4c737ba6bd596ff0d1eead3e48bf7aa",
+      "wheel": "windows_capture-2.0.1-cp39-abi3-win_amd64.whl",
+      "wheel_sha256": "209c2318e2168802b9afd1005e99499639e8835e71a1e188a3ddc77c7ccc3f04",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "PYZ/numpy.__config__": {
+      "sha256": "6705e8f98b47c1b3eb6242349a15b946e3d57dbc143b9b4452abf2e83207aad8",
+      "wheel": "numpy-2.5.2-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "28ac63476ec7651484215ee7fa15a1f78b57c14621f01e392afe17b9a1390ce4",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    },
+    "PYZ/scipy.__config__": {
+      "sha256": "15a21122147c07e6e2e2859b947a97b2d7b979d3408cac51157cdc05dc9f196b",
+      "wheel": "scipy-1.18.1-cp312-cp312-win_amd64.whl",
+      "wheel_sha256": "5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2",
+      "reason": "Unchanged public wheel build metadata; verified against downloaded wheel."
+    }
+  }
+}

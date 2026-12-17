@@ -1,0 +1,417 @@
+// Explicitly authorized session setup; never used for recommendation inputs.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+
+namespace EmberArk.UiRead {
+    public static partial class SessionTools {
+        static readonly BindingFlags F=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
+        static Type Find(string n){foreach(var a in AppDomain.CurrentDomain.GetAssemblies()){var t=a.GetType(n,false);if(t!=null)return t;}return null;}
+        static object Call(object o,string n,params object[] args){
+            if(o==null)return null;var t=o as Type??o.GetType();
+            foreach(var m in t.GetMethods(F)){if(m.Name!=n||m.GetParameters().Length!=args.Length)continue;bool ok=true;var ps=m.GetParameters();for(int i=0;i<args.Length;i++)if(args[i]!=null&&!ps[i].ParameterType.IsInstanceOfType(args[i]))ok=false;if(ok)return m.Invoke(o is Type?null:o,args);}return null;
+        }
+        static object Get(object o,string n){if(o==null)return null;var target=o is Type?null:o;for(var t=o as Type??o.GetType();t!=null;t=t.BaseType){var p=t.GetProperty(n,F|BindingFlags.DeclaredOnly);if(p!=null)return p.GetValue(target,null);var field=t.GetField(n,F|BindingFlags.DeclaredOnly);if(field!=null)return field.GetValue(target);}return null;}
+        static object One(string n){return Call(Find(n),"Get");}
+        static string Q(string s){return "\""+(s??"").Replace("\\","\\\\").Replace("\"","\\\"").Replace("\r","\\r").Replace("\n","\\n")+"\"";}
+        public static string EnsureCasual(){return EnsureQueue("VFT_CASUAL",false,"ensure_casual");}
+        public static string OpenMinionAbilities(string request){
+            try{
+                var parts=request.Split('|');int id,optionId;
+                if(parts.Length!=4||!int.TryParse(parts[0],out id)||id<=0||!int.TryParse(parts[2],out optionId)||parts[3].Length==0)throw new ArgumentException("invalid_skill_menu_request");
+                var result=new Dictionary<string,object>{{"operation","open_minion_abilities"},{"handled",false},{"source_id",parts[0]}};
+                var game=One("GameState");var input=One("InputManager");var choices=One("ChoiceCardMgr");
+                if(Convert.ToString(Call(One("SceneMgr"),"GetMode"))!="GAMEPLAY"||Convert.ToBoolean(Call(One("GameMgr"),"IsSpectator"))||
+                   !Convert.ToBoolean(Call(game,"IsFriendlySidePlayerTurn"))||Convert.ToBoolean(Call(game,"IsGameOver"))||
+                   Convert.ToBoolean(Call(game,"IsBusy"))||!Convert.ToBoolean(Call(input,"IsInputEnabled"))||!Convert.ToBoolean(Call(input,"PermitDecisionMakingInput")))return Json(result);
+                // Once SUB_OPTION has begun, even before its cards appear, a
+                // second source activation can cancel it. Never replay there.
+                if(Convert.ToString(Call(game,"GetResponseMode"))!="OPTION"||Convert.ToBoolean(Call(choices,"HasSubOption"))||Convert.ToBoolean(Call(choices,"IsWaitingToShowSubOptions"))||Convert.ToBoolean(Call(choices,"IsFriendlyShown")))return Json(result);
+                var options=Call(game,"GetOptionsPacket");
+                if(Convert.ToInt32(Get(options,"ID"))!=optionId)return Json(result);
+                var entity=Call(game,"GetEntity",id);
+                if(entity==null||Convert.ToString(Call(entity,"GetCardId"))!=parts[1]||Convert.ToString(Call(entity,"GetZone"))!="PLAY"||
+                   !Convert.ToBoolean(Call(entity,"IsControlledByLocalUser"))||!Convert.ToBoolean(Call(entity,"IsActivatableMinion"))||!Convert.ToBoolean(Call(entity,"HasActivatableMinionAbilities")))return Json(result);
+                bool legal=false;
+                foreach(var option in Get(options,"List") as IEnumerable??new object[0]){
+                    var main=Get(option,"Main");
+                    if(Convert.ToString(Get(main,"ID"))!=parts[0]||Convert.ToString(Get(Get(main,"PlayErrorInfo"),"PlayError"))!="NONE")continue;
+                    foreach(var sub in Get(option,"Subs") as IEnumerable??new object[0])
+                        if(Convert.ToString(Get(Get(sub,"PlayErrorInfo"),"PlayError"))=="NONE"&&
+                           Convert.ToString(Call(Call(game,"GetEntity",Convert.ToInt32(Get(sub,"ID"))),"GetCardId"))==parts[3])legal=true;
+                }
+                if(!legal)return Json(result);
+                var method=input.GetType().GetMethod("HandleClickOnCardInBattlefield",F,null,new[]{entity.GetType(),typeof(bool)},null);
+                if(method==null)throw new MissingMethodException("HandleClickOnCardInBattlefield");
+                // The client's normal click handler, with its own legality and
+                // animation logic; no physical input or direct server message.
+                method.Invoke(input,new object[]{entity,true});
+                result["handled"]=true;result["response_mode"]=Convert.ToString(Call(game,"GetResponseMode"));
+                result["menu_pending"]=Call(choices,"IsWaitingToShowSubOptions");return Json(result);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        public static string StartupScreen(){
+            try{
+                var result=new Dictionary<string,object>{{"operation","startup_screen"},{"scene",Convert.ToString(Call(One("SceneMgr"),"GetMode"))},{"ready",false}};
+                if(Convert.ToString(result["scene"])!="LOGIN")return Json(result);
+                var type=Find("RatingsPopupControl");var root=Call(Find("UnityEngine.Object"),"FindObjectOfType",type);
+                if(root==null||!Convert.ToBoolean(Get(root,"WaitForUserToStart"))||!Convert.ToBoolean(Get(Get(root,"gameObject"),"activeInHierarchy")))return Json(result);
+                int height=Convert.ToInt32(Get(Find("UnityEngine.Screen"),"height"));
+                result["width"]=Get(Find("UnityEngine.Screen"),"width");result["height"]=height;result["instance"]=root.GetHashCode();
+                var camera=Get(One("OverlayUI"),"m_UICamera");var controls=new List<object>();
+                foreach(var collider in Call(root,"GetComponentsInChildren",Find("UnityEngine.Collider"),false) as IEnumerable??new object[0]){
+                    if(!Convert.ToBoolean(Get(collider,"enabled"))||!Convert.ToBoolean(Get(Get(collider,"gameObject"),"activeInHierarchy")))continue;
+                    controls.Add(new Dictionary<string,object>{{"name",Get(collider,"name")},{"point",UiHitPoint(collider,camera,height)}});
+                }
+                result["ready"]=true;result["controls"]=controls;return Json(result);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        public static string RefreshTestDeckPicker(string expectedId){
+            try{
+                if(Convert.ToString(Call(One("SceneMgr"),"GetMode"))!="TOURNAMENT"||Convert.ToBoolean(Call(One("GameMgr"),"IsFindingGame")))throw new InvalidOperationException("test_refresh_requires_idle_menu");
+                if(Convert.ToBoolean(Call(Find("Options"),"GetInRankedPlayMode")))throw new InvalidOperationException("test_refresh_requires_casual");
+                long id;if(!long.TryParse(expectedId,out id)||id<=0)throw new InvalidOperationException("invalid_test_deck_id");
+                var cm=One("CollectionManager");var deck=Call(cm,"GetBaseDeck",id);
+                if(!Convert.ToString(Get(deck,"Name")).StartsWith("烬舟机制验证-")||Convert.ToInt32(Call(deck,"GetTotalCardCount"))!=30)throw new InvalidOperationException("test_deck_not_confirmed");
+                // Mixed-era test cards require a Wild-format deck, while the
+                // queue remains Casual. Save only this approved test deck.
+                if(Convert.ToString(Get(deck,"FormatType"))!="FT_WILD"){
+                    foreach(var item in Call(cm,"GetDecks") as IEnumerable??new object[0]){
+                        var editable=Get(item,"Value");
+                        if(Convert.ToInt64(Get(editable,"ID"))!=id)continue;
+                        if(Object.ReferenceEquals(editable,deck))throw new InvalidOperationException("editable_deck_aliases_base");
+                        var prop=editable.GetType().GetProperty("FormatType",F);
+                        prop.SetValue(editable,Enum.Parse(prop.PropertyType,"FT_WILD"),null);
+                        var send=editable.GetType().GetMethod("SendChanges",F);
+                        send.Invoke(editable,new[]{Enum.Parse(send.GetParameters()[0].ParameterType,"SaveCurrentDeck")});
+                        return "{\"operation\":\"refresh_test_deck_picker\",\"refreshed\":false,\"format_submitted\":true}";
+                    }
+                    throw new InvalidOperationException("editable_test_deck_missing");
+                }
+                var picker=One("DeckPickerTrayDisplay");
+                foreach(var method in cm.GetType().GetMethods(F)){
+                    var ps=method.GetParameters();
+                    if(method.Name!="GetDecks"||ps.Length!=1||!ps[0].ParameterType.IsEnum)continue;
+                    var decks=method.Invoke(cm,new[]{Enum.Parse(ps[0].ParameterType,"NORMAL_DECK")});
+                    Call(picker,"SetupDeckPages",decks);
+                    return "{\"operation\":\"refresh_test_deck_picker\",\"refreshed\":true,\"deck_id\":"+id+"}";
+                }
+                throw new MissingMethodException("GetDecks(DeckType)");
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        public static string EnsureWildRanked(){return EnsureQueue("VFT_WILD",true,"ensure_wild_ranked");}
+        public static string EnsureStandardRanked(){return EnsureQueue("VFT_STANDARD",true,"ensure_standard_ranked");}
+        static string EnsureQueue(string expectedVisuals,bool expectedRanked,string operation){
+            try{
+                var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));var picker=One("DeckPickerTrayDisplay");
+                var result=new Dictionary<string,object>{{"operation",operation},{"confirmed",false},{"scene",scene}};
+                if(scene!="TOURNAMENT"||picker==null||Convert.ToBoolean(Call(One("GameMgr"),"IsFindingGame")))return Json(result);
+                var options=Find("Options");var method=picker.GetType().GetMethod("SwitchFormatTypeAndRankedPlayMode",F);
+                if(method==null)throw new MissingMethodException("SwitchFormatTypeAndRankedPlayMode");
+                if(Convert.ToBoolean(Call(options,"GetInRankedPlayMode"))!=expectedRanked||Convert.ToString(Get(picker,"m_visualsFormatType"))!=expectedVisuals)
+                    method.Invoke(picker,new[]{Enum.Parse(method.GetParameters()[0].ParameterType,expectedVisuals)});
+                var ranked=Call(options,"GetInRankedPlayMode");string visuals=Convert.ToString(Get(picker,"m_visualsFormatType"));
+                result["ranked"]=ranked;result["visuals"]=visuals;result["confirmed"]=ranked is bool value&&value==expectedRanked&&visuals==expectedVisuals;
+                return Json(result);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        public static string CollectionCounts(string ids){
+            try{
+                var cm=One("CollectionManager");if(cm==null)throw new InvalidOperationException("collection_not_ready");
+                var parts=new List<string>();foreach(var id in ids.Split(',')){
+                    if(id.Length==0)continue;var n=Call(cm,"GetTotalOwnedCount",id);
+                    parts.Add(Q(id)+":"+Convert.ToString(n??0,CultureInfo.InvariantCulture));
+                }
+                return "{\"operation\":\"collection_counts\",\"counts\":{"+string.Join(",",parts)+"}}";
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        public static string EnterConstructed(){
+            try {
+                var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
+                var result=new Dictionary<string,object>{{"operation","enter_constructed"},{"scene",scene},{"submitted",false}};
+                if(scene!="HUB")return Json(result);
+                if(TryRewardScroll(result))return Json(result);
+                var hub=Call(One("SceneMgr"),"GetScene");var type=Find("Hub");
+                if(type==null||hub==null||!type.IsInstanceOfType(hub))throw new InvalidOperationException("hub_scene_unavailable");
+                var method=type.GetMethod("OnBoxButtonPressed",F);
+                if(method==null)throw new MissingMethodException("hub_constructed_callback_missing");
+                method.Invoke(hub,new object[]{Enum.Parse(method.GetParameters()[0].ParameterType,"TRADITIONAL"),false,null});
+                result["submitted"]=true;return Json(result);
+            }catch(Exception error){return "{\"error\":"+Q(error.GetBaseException().Message)+"}";}
+        }
+        public static string GameInfo(){
+            var game=One("GameMgr");var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
+            object local=null,mulligan=null;
+            if(scene=="GAMEPLAY")try{local=Call(One("GameState"),"GetFriendlyPlayerId");mulligan=Call(One("MulliganManager"),"IsMulliganActive");}catch{}
+            return Json(new Dictionary<string,object>{{"operation","game_info"},{"game_type",Convert.ToString(Call(game,"GetGameType"))},{"scene",scene},
+                {"format",Convert.ToString(Call(Find("Options"),"GetFormatType"))},{"ranked_setting",Convert.ToBoolean(Call(Find("Options"),"GetInRankedPlayMode"))},
+                {"finding_game",Convert.ToBoolean(Call(game,"IsFindingGame"))},{"find_game_state",Convert.ToString(Call(game,"GetFindGameState"))},
+                {"local_player_id",local},{"mulligan_active",mulligan}});
+        }
+        public static string StartCasual(string deck){return StartQueue(deck,"VFT_CASUAL",false,"start_casual");}
+        public static string StartWildRanked(string deck){return StartQueue(deck,"VFT_WILD",true,"start_wild_ranked");}
+        public static string StartStandardRanked(string deck){return StartQueue(deck,"VFT_STANDARD",true,"start_standard_ranked");}
+        static string StartQueue(string expectedDeck,string expectedVisuals,bool expectedRanked,string operation){
+            try{
+                var picker=One("DeckPickerTrayDisplay");var game=One("GameMgr");var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
+                var result=new Dictionary<string,object>{{"operation",operation},{"handled",false},{"scene",scene}};
+                if(scene!="TOURNAMENT"||picker==null||Convert.ToBoolean(Call(game,"IsFindingGame")))return Json(result);
+                if(!(Call(Find("Options"),"GetInRankedPlayMode") is bool ranked)||ranked!=expectedRanked||Convert.ToString(Get(picker,"m_visualsFormatType"))!=expectedVisuals)return Json(result);
+                if(Convert.ToString(Call(picker,"GetSelectedDeckID"))!=expectedDeck||!Convert.ToBoolean(Call(Get(picker,"m_playButton"),"IsEnabled")))return Json(result);
+                Call(picker,"OnPlayGameButtonReleased",(object)null);result["handled"]=true;result["finding_game"]=Call(game,"IsFindingGame");return Json(result);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        public static string ResultDialogStatus(){
+            try{
+                var result=new Dictionary<string,object>{{"operation","result_dialog_status"},{"scene",Convert.ToString(Call(One("SceneMgr"),"GetMode"))},
+                    {"game_over",Convert.ToBoolean(Call(One("GameState"),"IsGameOver"))},{"handled",false},{"dialog_read_only",true}};
+                result["dialog_present"]=TryResultDialog(result);return Json(result);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        public static string ContinueEndGame(){
+            try{
+                var game=One("GameState");var manager=One("GameMgr");var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
+                bool over=Convert.ToBoolean(Call(game,"IsGameOver"));
+                var result=new Dictionary<string,object>{{"operation","continue_end_game"},{"scene",scene},{"game_over",over},{"handled",false}};
+                if(TryResultDialog(result))return Json(result);
+                if(TryRewardScroll(result))return Json(result);
+                bool solo=Call(manager,"IsBattlegroundSoloGame") is bool single&&single;
+                if(scene!="GAMEPLAY"||Convert.ToBoolean(Call(manager,"IsSpectator"))||(!solo&&Convert.ToString(Call(manager,"GetGameType"))!="GT_CASUAL"&&Convert.ToString(Call(manager,"GetGameType"))!="GT_RANKED"))return Json(result);
+                var screen=Get(Find("EndGameScreen"),"s_instance");var hitbox=Get(screen,"m_hitbox");
+                var collider=Call(hitbox,"GetComponent",Find("UnityEngine.Collider"));
+                bool ready=screen!=null&&Convert.ToBoolean(Get(Get(screen,"gameObject"),"activeInHierarchy"))&&Convert.ToBoolean(Get(Get(hitbox,"gameObject"),"activeInHierarchy"))&&Convert.ToBoolean(Get(collider,"enabled"))&&!Convert.ToBoolean(Call(screen,"IsPlayingBlockingAnim"));
+                result["ready"]=ready;
+                var panels=new Dictionary<string,object>();
+                foreach(var field in new[]{"m_shown","m_haveShownTwoScoop","m_isShowingRankChange","m_isShowingRankedReward","m_isShowingRankedCardBackProgress","m_isShowingTrackRewards","m_isShowingFixedRewards","m_isShowingPetRewards","m_isShowingProgressionQuestRewards","m_showingNextCompletedQuest","m_doneDisplayingRewards","m_inputBlocker","m_playingBlockingAnim"})panels[field]=Get(screen,field);
+                var reward=Get(screen,"m_currentlyShowingReward");panels["reward_type"]=reward==null?null:reward.GetType().FullName;
+                panels["reward_instance"]=reward==null?null:(object)reward.GetHashCode();
+                result["screen_instance"]=screen==null?null:(object)screen.GetHashCode();
+                result["panels"]=panels;
+                if(ready){
+                    result["game_over"]=true;result["stage"]="end_game";result["click_required"]=true;
+                    int height=Convert.ToInt32(Get(Find("UnityEngine.Screen"),"height"));
+                    result["width"]=Get(Find("UnityEngine.Screen"),"width");result["height"]=height;
+                    result["continue_point"]=UiHitPoint(hitbox,Get(Find("UnityEngine.Camera"),"main"),height);
+                }
+                return Json(result);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        static object confirmedResultDialog,confirmedResultInfo;
+        static bool TryResultDialog(Dictionary<string,object> result){
+            var dialog=Get(One("DialogManager"),"m_currentDialog");
+            if(dialog==null||!Convert.ToBoolean(Get(Get(dialog,"gameObject"),"activeInHierarchy")))return false;
+            result["stage"]="blocking_dialog";result["ready"]=false;result["click_required"]=false;
+            var info=Call(dialog,"GetInfo");string text=Convert.ToString(Get(info,"m_text"));
+            result["dialog_type"]=dialog.GetType().Name;result["dialog_text"]=text;result["dialog_id"]=Get(info,"m_id");
+            result["screen_instance"]=dialog.GetHashCode();
+            if(result.ContainsKey("dialog_read_only"))return true;
+            // Only acknowledge the known informational opponent-connect error
+            // after the match is over. Other dialogs block background clicks.
+            string normalized=text.Replace(" ","").Replace("\r","").Replace("\n","").Replace("\t","");
+            bool known=normalized.Contains("由于你的对手无法连接")&&normalized.Contains("游戏无法继续");
+            var manager=One("GameMgr");string type=Convert.ToString(Call(manager,"GetGameType"));
+            var button=Get(dialog,"m_okayButton");
+            if(dialog.GetType().Name!="AlertPopup"||!known||!Convert.ToBoolean(result["game_over"])||
+               Convert.ToString(result["scene"])!="GAMEPLAY"||Convert.ToBoolean(Call(manager,"IsSpectator"))||
+               (type!="GT_CASUAL"&&type!="GT_RANKED"&&!Convert.ToBoolean(Call(manager,"IsBattlegroundSoloGame")))||
+               Convert.ToString(Get(info,"m_responseDisplay"))!="OK"||
+               !Convert.ToBoolean(Get(Get(button,"gameObject"),"activeInHierarchy"))||!Convert.ToBoolean(Get(button,"enabled")))return true;
+            result["stage"]="opponent_unavailable_dialog";
+            if(ReferenceEquals(dialog,confirmedResultDialog)&&ReferenceEquals(info,confirmedResultInfo)){
+                result["dialog_confirmation_pending"]=true;return true;
+            }
+            var method=dialog.GetType().GetMethod("ButtonPress",F);
+            if(method==null||method.GetParameters().Length!=1)return true;
+            var response=Enum.Parse(method.GetParameters()[0].ParameterType,"OK");
+            confirmedResultDialog=dialog;confirmedResultInfo=info;
+            method.Invoke(dialog,new[]{response});
+            result["handled"]=true;result["dialog_confirm_submitted"]=true;return true;
+        }
+        // RewardPresenter disables EndGameScreen.m_hitbox while its own scroll
+        // is shown. Use the scroll's normal close handler: it acknowledges the
+        // reward, invokes its listeners and restores the parent hitbox.
+        // Never call the parent's ContinueEvents or choose/equip a reward.
+        static bool TryRewardScroll(Dictionary<string,object> result){
+            string scene=Convert.ToString(result["scene"]);
+            if(scene!="GAMEPLAY"&&scene!="HUB"&&scene!="TOURNAMENT")return false;
+            if(Convert.ToBoolean(Call(One("GameMgr"),"IsSpectator")))return false;
+            if(scene=="GAMEPLAY"){
+                var end=Get(Find("EndGameScreen"),"s_instance");
+                if(!Convert.ToBoolean(Get(end,"m_shown"))||!Convert.ToBoolean(Get(end,"m_isShowingTrackRewards")))return false;
+            }
+            var presenter=Call(One("Hearthstone.Progression.RewardTrackManager"),"GetRewardPresenter");
+            if(!(Call(presenter,"IsShowingReward") is bool shown&&shown))return false;
+            var type=Find("Hearthstone.Progression.RewardScroll");if(type==null)return false;
+            var active=new List<object>();
+            foreach(var scroll in Call(Find("UnityEngine.Object"),"FindObjectsOfType",type) as IEnumerable??new object[0])
+                if(Convert.ToBoolean(Get(Get(scroll,"gameObject"),"activeInHierarchy")))active.Add(scroll);
+            if(active.Count!=1)return false;
+            var reward=active[0];var widget=Get(reward,"m_widget");
+            result["stage"]="reward_scroll";result["screen_instance"]=reward.GetHashCode();
+            result["ready"]=false;result["reward_pending"]=true;
+            if(!(Get(widget,"IsReady") is bool ready&&ready)||Convert.ToBoolean(Get(widget,"IsChangingStates")))return true;
+            object model=null;
+            foreach(var method in widget.GetType().GetMethods(F)){
+                var ps=method.GetParameters();
+                if(method.Name!="GetDataModel"||ps.Length!=2||ps[0].ParameterType!=typeof(int)||!ps[1].IsOut)continue;
+                var args=new object[]{257,null};if(method.Invoke(widget,args) is bool found&&found)model=args[1];break;
+            }
+            var list=Get(model,"RewardList");
+            // Unknown schemas and ChooseOne rewards require explicit handling.
+            if(list==null||!(Get(list,"ChooseOne") is bool choose)||choose)return true;
+            if(reward.GetType().GetMethod("Hide",F,null,new[]{typeof(bool)},null)==null)return true;
+            Call(reward,"Hide",false);
+            result["ready"]=true;result["handled"]=true;result["reward_pending"]=false;
+            result["reward_close_submitted"]=true;
+            return true;
+        }
+        static string Json(object value){
+            if(value==null)return "null";
+            if(value is string text)return Q(text);
+            if(value is bool flag)return flag?"true":"false";
+            if(value is IDictionary map){var items=new List<string>();foreach(DictionaryEntry e in map)items.Add(Q(Convert.ToString(e.Key))+":"+Json(e.Value));return "{"+string.Join(",",items)+"}";}
+            if(value is IEnumerable list){var items=new List<string>();foreach(var item in list)items.Add(Json(item));return "["+string.Join(",",items)+"]";}
+            return Convert.ToString(value,CultureInfo.InvariantCulture);
+        }
+        static object UiPoint(object component,object camera,int height){
+            if(component==null||camera==null)return null;
+            var pos=Get(Get(component,"transform"),"position");if(pos==null)return null;
+            var p=Call(camera,"WorldToScreenPoint",pos);
+            return new Dictionary<string,object>{{"x",Get(p,"x")},{"y",height-Convert.ToSingle(Get(p,"y"))},{"z",Get(p,"z")}};
+        }
+        static object UiHitPoint(object component,object camera,int height){
+            var collider=Call(component,"GetComponent",Find("UnityEngine.Collider"));
+            if(collider==null||camera==null||!Convert.ToBoolean(Get(collider,"enabled")))return null;
+            var center=Get(Get(collider,"bounds"),"center");if(center==null)return null;
+            var point=Call(camera,"WorldToScreenPoint",center);
+            return new Dictionary<string,object>{{"x",Get(point,"x")},{"y",height-Convert.ToSingle(Get(point,"y"))},{"z",Get(point,"z")}};
+        }
+        // Read actual picker ordering and selected ID; no deck selection or inputs.
+        public static string DeckPicker(){
+            try{
+                var picker=One("DeckPickerTrayDisplay");string scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
+                var result=new Dictionary<string,object>{{"operation","deck_picker"},{"scene",scene},{"ready",picker!=null&&scene=="TOURNAMENT"}};
+                if(picker==null||scene!="TOURNAMENT")return Json(result);
+                int width=Convert.ToInt32(Get(Find("UnityEngine.Screen"),"width")),height=Convert.ToInt32(Get(Find("UnityEngine.Screen"),"height"));
+                var camera=Get(Find("UnityEngine.Camera"),"main");
+                result["width"]=width;result["height"]=height;result["current_page"]=Get(picker,"m_currentPageIndex");
+                result["selected_id"]=Convert.ToString(Call(picker,"GetSelectedDeckID"));
+                result["ranked"]=Call(Find("Options"),"GetInRankedPlayMode");
+                result["visuals"]=Convert.ToString(Get(picker,"m_visualsFormatType"));
+                var decks=new List<object>();int page=0;
+                foreach(var p in Get(picker,"m_customPages") as IEnumerable??new object[0]){
+                    int slot=0;foreach(var box in Get(p,"m_customDecks") as IEnumerable??new object[0]){
+                        var deck=Call(box,"GetCollectionDeck");long id=Convert.ToInt64(Call(box,"GetDeckID")??0);
+                        if(id>0)decks.Add(new Dictionary<string,object>{{"deck_id",id.ToString()},{"name",Get(deck,"Name")},{"page",page},{"slot",slot},{"active",Get(Get(box,"gameObject"),"activeInHierarchy")},{"selectable",Call(box,"CanSelectDeck")},{"point",UiPoint(box,camera,height)}});
+                        slot++;
+                    }page++;
+                }
+                result["decks"]=decks;result["page_count"]=page;
+                result["previous"]=UiHitPoint(Get(picker,"m_leftArrow"),camera,height);
+                result["next"]=UiHitPoint(Get(picker,"m_rightArrow"),camera,height);
+                var play=Get(picker,"m_playButton");
+                result["play"]=new Dictionary<string,object>{{"enabled",Call(play,"IsEnabled")},{"point",UiHitPoint(play,camera,height)}};
+                return Json(result);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        static string requestedName=null;
+        static string replacementSpec=null;
+        static string ReplacementResult(string state,long id){return "{\"operation\":\"replace_test_deck\",\"state\":"+Q(state)+",\"deck_id\":"+id+"}";}
+        public static string ReplaceTestDeck(string spec){
+            try{
+                var parts=spec.Split('\n');
+                if(parts.Length!=4||!parts[1].StartsWith("烬舟验证星舰")||parts[1].Length>24||parts[2]!="HERO_07")throw new InvalidOperationException("unapproved_test_deck_replacement");
+                long id=long.Parse(parts[0]);var cards=parts[3].Split(',');if(id<=0||cards.Length!=30)throw new InvalidOperationException("invalid_test_deck_spec");
+                if(replacementSpec!=null&&replacementSpec!=spec)throw new InvalidOperationException("another_replacement_exists");
+                if(Convert.ToString(Call(One("SceneMgr"),"GetMode"))!="TOURNAMENT")return ReplacementResult("waiting_for_menu",id);
+                if(!(Call(Find("Options"),"GetInRankedPlayMode") is bool ranked)||ranked)throw new InvalidOperationException("replacement_requires_casual");
+                var cm=One("CollectionManager");var deck=Call(cm,"GetDeck",id);var baseDeck=Call(cm,"GetBaseDeck",id);
+                if(deck==null||baseDeck==null||Convert.ToString(Get(deck,"Name"))!=parts[1]||Convert.ToString(Get(baseDeck,"Name"))!=parts[1])throw new InvalidOperationException("test_deck_identity_mismatch");
+                var wanted=new Dictionary<string,int>();foreach(var c in cards){if(!wanted.ContainsKey(c))wanted[c]=0;wanted[c]++;}
+                foreach(var e in wanted){
+                    if(e.Value>2||Convert.ToInt32(Call(cm,"GetTotalOwnedCount",e.Key))<e.Value)throw new InvalidOperationException("card_not_owned:"+e.Key);
+                    var def=Call(One("DefLoader"),"GetEntityDef",e.Key);string cls=Convert.ToString(Call(def,"GetClass"));
+                    if(cls!="WARLOCK"&&cls!="NEUTRAL")throw new InvalidOperationException("card_class_invalid");
+                    if(Convert.ToString(Call(def,"GetRarity"))=="LEGENDARY"&&e.Value>1)throw new InvalidOperationException("legendary_duplicate");
+                }
+                if(replacementSpec==null){
+                    if(Object.ReferenceEquals(deck,baseDeck))throw new InvalidOperationException("editable_deck_aliases_base");
+                    try{
+                        Call(deck,"RemoveAllCards");
+                        var premiumMethod=deck.GetType().GetMethod("GetPreferredPremiumThatCanBeAdded",F);var add=deck.GetType().GetMethod("AddCard",F);var ap=add.GetParameters();
+                        foreach(var cardId in cards){
+                            object[] pa={cardId,0};var premium=premiumMethod.Invoke(deck,pa);
+                            if(premium==null||!Convert.ToBoolean(Call(deck,"CanCardBeAddedAsOwned",cardId,premium,pa[1])))throw new InvalidOperationException("owned_card_rejected:"+cardId);
+                            if(!Convert.ToBoolean(add.Invoke(deck,new object[]{cardId,premium,pa[1],false,null,Array.CreateInstance(ap[5].ParameterType.GetElementType(),0)})))throw new InvalidOperationException("card_rejected:"+cardId);
+                        }
+                    }catch{Call(deck,"CopyContents",baseDeck);throw;}
+                    replacementSpec=spec;
+                    var send=deck.GetType().GetMethod("SendChanges",F);send.Invoke(deck,new[]{Enum.Parse(send.GetParameters()[0].ParameterType,"SaveCurrentDeck")});
+                    return ReplacementResult("contents_submitted",id);
+                }
+                var actual=new Dictionary<string,int>();foreach(var c in Call(baseDeck,"GetCardsWithCardID") as IEnumerable??new object[0]){string key=Convert.ToString(c);if(!actual.ContainsKey(key))actual[key]=0;actual[key]++;}
+                bool same=actual.Count==wanted.Count;foreach(var e in wanted)if(!actual.ContainsKey(e.Key)||actual[e.Key]!=e.Value)same=false;
+                return ReplacementResult(same?"server_contents_confirmed":"waiting_for_server_contents",id);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        static string requestedSpec=null;
+        static long createdId=0;
+        static bool saved=false;
+        static string DeckResult(string state,long id=0){return "{\"operation\":\"create_test_deck\",\"state\":"+Q(state)+",\"deck_id\":"+id+"}";}
+        public static string CreateTestDeck(string spec){
+            try{
+                var parts=spec.Split('\n');
+                var classes=new Dictionary<string,string>{{"HERO_01","WARRIOR"},{"HERO_02","SHAMAN"},{"HERO_03","ROGUE"},{"HERO_04","PALADIN"},{"HERO_05","HUNTER"},{"HERO_06","DRUID"},{"HERO_07","WARLOCK"},{"HERO_08","MAGE"},{"HERO_09","PRIEST"},{"HERO_10","DEMONHUNTER"},{"HERO_11","DEATHKNIGHT"}};
+                if(parts.Length!=3||parts[0].Length>24||!classes.ContainsKey(parts[1])||!(parts[0].StartsWith("烬舟机制验证-")||(parts[0].StartsWith("烬舟验证星舰")&&parts[1]=="HERO_07")))throw new InvalidOperationException("unapproved_test_deck_spec");
+                string name=parts[0];var cards=parts[2].Split(',');if(cards.Length!=30)throw new InvalidOperationException("test_deck_must_have_30_cards");
+                if(requestedSpec!=null&&requestedSpec!=spec)throw new InvalidOperationException("another_test_deck_request_exists");
+                string scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
+                if(scene!="TOURNAMENT")return DeckResult("waiting_for_menu");
+                if(Convert.ToBoolean(Call(Find("Options"),"GetInRankedPlayMode")))throw new InvalidOperationException("test_setup_requires_casual");
+                var cm=One("CollectionManager");if(cm==null)throw new InvalidOperationException("collection_not_ready");
+                var counts=new Dictionary<string,int>();foreach(var id in cards){if(!counts.ContainsKey(id))counts[id]=0;counts[id]++;}
+                foreach(var entry in counts){
+                    if(entry.Value>2||Convert.ToInt32(Call(cm,"GetTotalOwnedCount",entry.Key))<entry.Value)throw new InvalidOperationException("card_not_owned:"+entry.Key);
+                    var def=Call(One("DefLoader"),"GetEntityDef",entry.Key);string cls=Convert.ToString(Call(def,"GetClass"));
+                    if(cls!=classes[parts[1]]&&cls!="NEUTRAL")throw new InvalidOperationException("card_class_invalid:"+entry.Key);
+                    if(Convert.ToString(Call(def,"GetRarity"))=="LEGENDARY"&&entry.Value>1)throw new InvalidOperationException("legendary_duplicate");
+                }
+                object deck=null;
+                var decks=Call(cm,"GetDecks") as IEnumerable;
+                if(decks!=null)foreach(var item in decks){var d=Get(item,"Value");if(Convert.ToString(Get(d,"Name"))==name){deck=d;break;}}
+                if(requestedName==null){
+                    if(deck!=null)throw new InvalidOperationException("test_deck_name_already_exists");
+                    requestedName=name;requestedSpec=spec;
+                    var method=cm.GetType().GetMethod("SendCreateDeck",F);var ps=method.GetParameters();
+                    method.Invoke(cm,new object[]{Enum.Parse(ps[0].ParameterType,"NORMAL_DECK"),name,parts[1],Enum.Parse(ps[3].ParameterType,"DECK_SOURCE_TYPE_NORMAL"),null,false});
+                    return DeckResult("creation_requested");
+                }
+                if(deck==null)return DeckResult("waiting_for_created_deck");
+                long idValue=Convert.ToInt64(Get(deck,"ID"));if(createdId!=0&&idValue!=createdId)throw new InvalidOperationException("test_deck_identity_changed");createdId=idValue;
+                if(!saved){
+                    if(Convert.ToInt32(Call(deck,"GetTotalCardCount"))!=0)throw new InvalidOperationException("new_test_deck_not_empty");
+                    if(Object.ReferenceEquals(deck,Call(cm,"GetBaseDeck",createdId)))throw new InvalidOperationException("editable_deck_aliases_base");
+                    var premiumMethod=deck.GetType().GetMethod("GetPreferredPremiumThatCanBeAdded",F);
+                    var add=deck.GetType().GetMethod("AddCard",F);var parameters=add.GetParameters();
+                    foreach(var cardId in cards){
+                        object[] premiumArgs={cardId,0};var premium=premiumMethod.Invoke(deck,premiumArgs);
+                        if(premium==null)throw new InvalidOperationException("owned_premium_missing:"+cardId);
+                        if(!Convert.ToBoolean(Call(deck,"CanCardBeAddedAsOwned",cardId,premium,premiumArgs[1])))throw new InvalidOperationException("cannot_add_as_owned:"+cardId);
+                        bool ok=Convert.ToBoolean(add.Invoke(deck,new object[]{cardId,premium,premiumArgs[1],false,null,Array.CreateInstance(parameters[5].ParameterType.GetElementType(),0)}));
+                        if(!ok)throw new InvalidOperationException("card_rejected:"+cardId);
+                    }
+                    if(Convert.ToInt32(Call(deck,"GetTotalCardCount"))!=30)throw new InvalidOperationException("filled_deck_count_wrong");
+                    var send=deck.GetType().GetMethod("SendChanges",F);var enumType=send.GetParameters()[0].ParameterType;
+                    var source=Enum.Parse(enumType,"SaveCurrentDeck");
+                    send.Invoke(deck,new[]{source});saved=true;return DeckResult("contents_submitted",createdId);
+                }
+                var baseDeck=Call(cm,"GetBaseDeck",createdId);
+                if(Convert.ToInt32(Call(baseDeck,"GetTotalCardCount"))==30)return DeckResult("server_contents_confirmed",createdId);
+                return DeckResult("waiting_for_server_contents",createdId);
+            }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+    }
+}
