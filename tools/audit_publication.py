@@ -23,6 +23,12 @@ FORBIDDEN = {'ui_config.json', 'config.json', '.env', 'credentials.json',
 
 def private_markers():
     home = Path.home()
+    if (os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
+            and home.name.casefold() in {'runneradmin','runner'}):
+        # This generic hosted-runner identity also occurs in public wheel build
+        # metadata. PROFILE still blocks every non-reviewed user path; only
+        # exact original wheel hashes can use the upstream metadata exception.
+        return []
     values = {str(home), home.as_posix(), os.environ.get('USERPROFILE', '')}
     # Exclude generic service-user names; still check their complete profile path.
     if len(home.name) >= 4 and home.name.lower() not in {'user', 'runner', 'default', 'public'}:

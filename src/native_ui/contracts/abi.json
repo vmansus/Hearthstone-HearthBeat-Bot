@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "origin": "Reviewed public member signatures from the existing client-linked project build; no game code.",
+  "abi": {
+    "assemblies": {
+      "Assembly-CSharp": {
+        "version": "0.0.0.0",
+        "public_key_token": ""
+      },
+      "UnityEngine.CoreModule": {
+        "version": "0.0.0.0",
+        "public_key_token": ""
+      }
+    },
+    "members": [
+      {
+        "owner": "Assembly-CSharp::InactivePlayerKicker",
+        "name": "Get",
+        "instance": false,
+        "returns": "Assembly-CSharp::InactivePlayerKicker",
+        "parameters": []
+      },
+      {
+        "owner": "Assembly-CSharp::InactivePlayerKicker",
+        "name": "IsCheckingForInactivity",
+        "instance": true,
+        "returns": "bool",
+        "parameters": []
+      },
+      {
+        "owner": "Assembly-CSharp::PegUI",
+        "name": "Get",
+        "instance": false,
+        "returns": "Assembly-CSharp::PegUI",
+        "parameters": []
+      },
+      {
+        "owner": "UnityEngine.CoreModule::UnityEngine.Application",
+        "name": "get_isFocused",
+        "instance": false,
+        "returns": "bool",
+        "parameters": []
+      },
+      {
+        "owner": "UnityEngine.CoreModule::UnityEngine.Object",
+        "name": "op_Inequality",
+        "instance": false,
+        "returns": "bool",
+        "parameters": [
+          "UnityEngine.CoreModule::UnityEngine.Object",
+          "UnityEngine.CoreModule::UnityEngine.Object"
+        ]
+      },
+      {
+        "owner": "UnityEngine.CoreModule::UnityEngine.Screen",
+        "name": "get_height",
+        "instance": false,
+        "returns": "i4",
+        "parameters": []
+      },
+      {
+        "owner": "UnityEngine.CoreModule::UnityEngine.Screen",
+        "name": "get_width",
+        "instance": false,
+        "returns": "i4",
+        "parameters": []
+      },
+      {
+        "owner": "UnityEngine.CoreModule::UnityEngine.Time",
+        "name": "get_frameCount",
+        "instance": false,
+        "returns": "i4",
+        "parameters": []
+      },
+      {
+        "owner": "UnityEngine.CoreModule::UnityEngine.Time",
+        "name": "get_realtimeSinceStartup",
+        "instance": false,
+        "returns": "r4",
+        "parameters": []
+      },
+      {
+        "owner": "UnityEngine.CoreModule::UnityEngine.Vector3",
+        "name": ".ctor",
+        "instance": true,
+        "returns": "void",
+        "parameters": [
+          "r4",
+          "r4",
+          "r4"
+        ]
+      }
+    ],
+    "input_methods": [
+      {
+        "name": "GetAnyKey",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "ref(bool)"
+        ]
+      },
+      {
+        "name": "GetKey",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "UnityEngine.CoreModule::UnityEngine.KeyCode",
+          "ref(bool)"
+        ]
+      },
+      {
+        "name": "GetKeyDown",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "UnityEngine.CoreModule::UnityEngine.KeyCode",
+          "ref(bool)"
+        ]
+      },
+      {
+        "name": "GetKeyUp",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "UnityEngine.CoreModule::UnityEngine.KeyCode",
+          "ref(bool)"
+        ]
+      },
+      {
+        "name": "GetMouseButton",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "i4",
+          "ref(bool)"
+        ]
+      },
+      {
+        "name": "GetMouseButtonDown",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "i4",
+          "ref(bool)"
+        ]
+      },
+      {
+        "name": "GetMouseButtonUp",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "i4",
+          "ref(bool)"
+        ]
+      },
+      {
+        "name": "GetMousePosition",
+        "instance": true,
+        "returns": "bool",
+        "parameters": [
+          "ref(UnityEngine.CoreModule::UnityEngine.Vector3)"
+        ]
+      }
+    ]
+  }
+}

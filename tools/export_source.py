@@ -7,8 +7,8 @@ ROOT=Path(__file__).resolve().parents[1]
 ROOT_FILES={'desktop_app.py','main.py','FSM_action.py','click.py','get_screen.py',
     'log_op.py','log_state.py','power_log.py','print_info.py','json_op.py',
     'strategy.py','strategy_entity.py','manual_controller.py','web_ui.py',
-    'requirements.txt','requirements-dev.txt','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
-    'CONTRIBUTING.md','SECURITY.md','.gitignore','EmberArk.spec','EmberArk.OneFile.spec','release_launcher.py'}
+    'requirements.txt','requirements-dev.txt','requirements-lock.txt','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
+    'CONTRIBUTING.md','SECURITY.md','AGENTS.md','.gitignore','EmberArk.spec','EmberArk.OneFile.spec','release_launcher.py'}
 
 
 def source_files():
@@ -22,15 +22,18 @@ def source_files():
     files.append(ROOT/'docs/RELEASING.md')
     files.append(ROOT/'docs/PUBLICATION.md')
     files.append(ROOT/'tools/publication-upstream-metadata.json')
+    files.append(ROOT/'src/native_ui/contracts/abi.json')
     files.extend(path for path in (ROOT/'tests/fixtures').rglob('*') if path.suffix in ('.json','.txt'))
     files.extend((ROOT/'.github').rglob('*.yml'))
-    files.extend((ROOT/'src/native_ui').glob('*.cs'))
-    files.extend((ROOT/'src/native_ui').glob('*.csproj'))
-    files.extend((ROOT/'src/native_ui').glob('*.props'))
+    files.extend((ROOT/'.github').rglob('*.md'))
+    files.append(ROOT/'.github/CODEOWNERS')
+    files.append(ROOT/'.github/repository-settings.json')
+    files.extend(p for p in (ROOT/'src/native_ui').rglob('*') if p.suffix in ('.cs','.csproj','.props') and not {'obj','bin'}.intersection(p.relative_to(ROOT/'src/native_ui').parts))
     files.extend((ROOT/'assets'/name) for name in ('hearthbeat.svg','hearthbeat.ico','hearthbeat.png'))
     for name in ('build_emberark.ps1','build_ui_reader.ps1','export_source.py','fetch_cards.py','verify_source_release.py',
                  'build_local_release.ps1','build_runtime_from_bundle.py','package_payload.py','prepare_ocr_models.py',
-                 'verify_components.py','finish_local_release.py','verify_single_exe.py','audit_publication.py','build_brand_assets.py'):files.append(ROOT/'tools'/name)
+                 'verify_components.py','finish_local_release.py','verify_single_exe.py','audit_publication.py','build_brand_assets.py','verify_reference_contracts.py',
+                 'check_change_policy.py','finalize_ci_release.py','publish_github_release.py','configure_repository.py'):files.append(ROOT/'tools'/name)
     return files
 
 

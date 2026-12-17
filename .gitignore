@@ -8,12 +8,14 @@ img/
 backup.md
 test-model-cache/
 tmp*/
+tmp-*
 .ocr_models/
 *.json
 *.log
 *.txt
 !requirements.txt
 !requirements-dev.txt
+!requirements-lock.txt
 !tests/fixtures/recommendations/manifest.json
 
 dist/
@@ -36,6 +38,8 @@ log/
 !tests/fixtures/**/*.json
 !tests/fixtures/**/*.txt
 !tools/publication-upstream-metadata.json
+!src/native_ui/contracts/abi.json
+!.github/repository-settings.json
 .superpowers/
 
 .reasonix/
