@@ -2,7 +2,7 @@
 import argparse,hashlib,importlib.metadata,json,re,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-COMPONENTS=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v30.dll','EmberArk.UiRead.v060.dll')
+COMPONENTS=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v31.dll','EmberArk.UiRead.v060.dll')
 
 
 def sha256(path):
