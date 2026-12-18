@@ -8,9 +8,10 @@ import re
 import shutil
 import subprocess
 import time
-from urllib.parse import urlsplit, quote
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.parse import urlsplit, quote, urljoin
+from contextlib import contextmanager
 import uuid
+from xml.etree import ElementTree
 
 REPOSITORY = 'vmansus/Hearthstone-HearthBeat-Bot'
 API = 'https://api.github.com/repos/' + REPOSITORY
@@ -102,20 +103,26 @@ def allowed_url(url):
                 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'))
 
 
-class GithubRedirects(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not allowed_url(newurl):
-            raise ValueError('Update redirect left the allowed GitHub hosts')
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 class GithubTransport:
+    @contextmanager
     def open(self, url):
-        if not allowed_url(url):
-            raise ValueError('Untrusted update URL')
-        request = Request(url, headers={'User-Agent': 'HearthBeat-Updater',
-            'Accept': 'application/vnd.github+json' if url.startswith(API) else 'application/octet-stream'})
-        return build_opener(GithubRedirects()).open(request, timeout=30)
+        import requests
+        with requests.Session() as session:
+            for _ in range(6):
+                if not allowed_url(url):raise ValueError('Untrusted update URL or redirect')
+                headers={'User-Agent':'HearthBeat-Updater',
+                    'Accept':'application/vnd.github+json' if url.startswith(API) else '*/*'}
+                response=session.get(url,headers=headers,allow_redirects=False,stream=True,timeout=(10,30))
+                try:
+                    if response.status_code in (301,302,303,307,308):
+                        url=urljoin(url,response.headers['Location'])
+                        continue
+                    response.raise_for_status()
+                    response.raw.decode_content=True
+                    yield response.raw
+                    return
+                finally:response.close()
+            raise ValueError('Too many update redirects')
 
     def json(self, url, limit=1024 * 1024):
         with self.open(url) as response:
@@ -179,10 +186,51 @@ class UpdateService:
         self.transport = transport or GithubTransport()
 
     def check(self, include_prereleases):
-        releases = self.transport.json(API + '/releases?per_page=100')
+        try:
+            releases = self.transport.json(API + '/releases?per_page=100')
+        except OSError:
+            self.last_source='release_feed'
+            return self.check_feed(include_prereleases)
+        self.last_source='github_api'
         if not isinstance(releases, list):
             raise ValueError('Invalid release listing')
         return select_release(releases, self.current, include_prereleases)
+
+    def check_feed(self, include_prereleases):
+        # Public release feeds/assets do not consume anonymous REST API quota.
+        with self.transport.open('https://github.com/'+REPOSITORY+'/releases.atom') as response:
+            raw=response.read(1024*1024+1)
+        if len(raw)>1024*1024 or b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
+            raise ValueError('Invalid release feed')
+        versions=set()
+        prefix='https://github.com/'+REPOSITORY+'/releases/tag/v'
+        for link in ElementTree.fromstring(raw).iter('{http://www.w3.org/2005/Atom}link'):
+            href=link.get('href','')
+            if not href.startswith(prefix):continue
+            version=href[len(prefix):]
+            try:
+                if version_key(version)>version_key(self.current) and (include_prereleases or '-' not in version):versions.add(version)
+            except ValueError:continue
+        for version in sorted(versions,key=version_key,reverse=True):
+            base='https://github.com/'+REPOSITORY+'/releases/download/v'+version+'/'
+            with self.transport.open(base+'release-manifest.json') as response:
+                raw=response.read(1024*1024+1)
+            if len(raw)>1024*1024:raise ValueError('Update manifest exceeded size limit')
+            manifest=json.loads(raw)
+            name='HearthBeat-Bot-'+version+'.exe'
+            size=manifest.get('sizes',{}).get(name)
+            value=manifest.get('files',{}).get(name,'')
+            if (manifest.get('repository')!=REPOSITORY or manifest.get('version')!=version
+                    or manifest.get('schema')!=1 or not re.fullmatch('[0-9a-f]{40}',manifest.get('commit',''))
+                    or not re.fullmatch(r'\d+',str(manifest.get('run_id','')))):
+                raise ValueError('Unbound release feed manifest')
+            if type(size) is not int or not 0<size<=MAX_DOWNLOAD or not re.fullmatch('[0-9a-f]{64}',value):
+                continue # Versions predating the updater lack bounded-size manifests.
+            def asset(filename,length,digest):
+                return dict(name=filename,size=length,state='uploaded',digest='sha256:'+digest,browser_download_url=base+filename)
+            return UpdateRelease(version,manifest['commit'],asset(name,size,value),
+                asset('release-manifest.json',len(raw),hashlib.sha256(raw).hexdigest()),prefix+version)
+        return None
 
     def download(self, release, progress=lambda value: None):
         version_key(release.version)

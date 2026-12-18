@@ -65,11 +65,11 @@ class DesktopUpdates:
 
     def event(self, operation, value, error):
         if operation == 'progress':
-            self.status.set('后台下载更新：' + str(value) + '%；当前对局继续运行')
+            self.status.set('下载完成，正在展开和自检新版；当前对局继续运行' if value>=100 else '后台下载更新：' + str(value) + '%；当前对局继续运行')
             return
         self.busy = False
         if error:
-            self.status.set('更新未完成，继续使用当前版本：' + error)
+            self.status.set('更新未完成，继续使用当前版本；详情见运行日志')
             self.app._append('更新未完成，未替换当前程序：' + error)
             return
         if operation == 'checked':

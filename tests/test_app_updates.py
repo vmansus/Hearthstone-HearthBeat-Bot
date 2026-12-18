@@ -80,6 +80,26 @@ class AppUpdateTests(unittest.TestCase):
             self.assertFalse(allowed_url(url))
         self.assertTrue(allowed_url('https://release-assets.githubusercontent.com/asset'))
 
+    def test_anonymous_api_limit_uses_official_feed_and_bounded_manifest(self):
+        from urllib.error import HTTPError
+        item,raw=release();manifest=json.loads(raw)
+        manifest['sizes']={item['assets'][0]['name']:item['assets'][0]['size']}
+        feed=('<feed xmlns="http://www.w3.org/2005/Atom"><entry><link href="https://github.com/'
+              +REPOSITORY+'/releases/tag/v0.3.0-rc9" /></entry></feed>').encode()
+        transport=Mock();transport.json.side_effect=HTTPError('api',403,'rate limit',{},None)
+        transport.open.side_effect=lambda url:io.BytesIO(feed if url.endswith('.atom') else json.dumps(manifest).encode())
+        with tempfile.TemporaryDirectory() as folder:
+            service=UpdateService(folder,'0.3.0-rc8',transport)
+            selected=service.check(True)
+            self.assertEqual(selected.version,'0.3.0-rc9')
+            self.assertEqual(service.last_source,'release_feed')
+            self.assertIsNone(service.check(False))
+
+    def test_feed_never_accepts_xml_entities_or_external_asset_sizes(self):
+        transport=Mock();transport.open.return_value=io.BytesIO(b'<!DOCTYPE feed [<!ENTITY x "bad">]><feed/>')
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):UpdateService(folder,'0.3.0-rc8',transport).check_feed(True)
+
     def staged(self,folder):
         service,item=self.service(folder)
         exe=service.download(item)
