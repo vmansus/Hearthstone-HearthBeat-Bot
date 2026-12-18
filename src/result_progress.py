@@ -4,6 +4,7 @@ class ResultProgress:
  def __init__(self):
   self.signature=None;self.changed_at=0.;self.clicks=0;self.last_click_at=-10.
   self.reward_quiet_until=None
+  self.reward_sequence=None
  def wait_for_rewards(self,packet,now):
   if packet.get('reward_pending') or packet.get('reward_close_submitted'):
    self.reward_quiet_until=now+2.
@@ -13,8 +14,10 @@ class ResultProgress:
    else:self.reward_quiet_until=None
   if packet.get('reward_pending'):packet['click_required']=False
  def observe(self,packet,now):
-  signature=json.dumps([packet.get('screen_instance'),packet.get('scene'),packet.get('stage'),packet.get('game_over'),packet.get('ready'),packet.get('panels'),packet.get('dialog_id'),packet.get('dialog_text'),packet.get('reward_close_sequence')],sort_keys=True,ensure_ascii=False)
-  changed=signature!=self.signature
+  signature=json.dumps([packet.get('screen_instance'),packet.get('scene'),packet.get('stage'),packet.get('game_over'),packet.get('ready'),packet.get('panels'),packet.get('dialog_id'),packet.get('dialog_text')],sort_keys=True,ensure_ascii=False)
+  sequence=packet.get('reward_close_sequence')
+  changed=signature!=self.signature or (packet.get('reward_close_confirmed') is True and sequence is not None and sequence!=self.reward_sequence)
+  if sequence is not None:self.reward_sequence=sequence
   if changed:
    self.signature=signature;self.changed_at=now;self.clicks=0;self.last_click_at=-10.
   age=max(0.,now-self.changed_at)

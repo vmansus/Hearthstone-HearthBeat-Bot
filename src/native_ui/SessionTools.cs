@@ -235,6 +235,8 @@ namespace EmberArk.UiRead {
         // reward, invokes its listeners and restores the parent hitbox.
         // Never call the parent's ContinueEvents or choose/equip a reward.
         static long rewardCloseSequence;
+        static object lastRewardSubmission;
+        static DateTime nextRewardSubmission;
         static bool TryRewardScroll(Dictionary<string,object> result){
             string scene=Convert.ToString(result["scene"]);
             if(scene!="GAMEPLAY"&&scene!="HUB"&&scene!="TOURNAMENT")return false;
@@ -276,10 +278,18 @@ namespace EmberArk.UiRead {
             // Unknown schemas and ChooseOne rewards require explicit handling.
             if(list==null||!(Get(list,"ChooseOne") is bool choose)||choose)return true;
             if(reward.GetType().GetMethod("Hide",F,null,new[]{typeof(bool)},null)==null)return true;
+            result["ready"]=true;
+            if(ReferenceEquals(lastRewardSubmission,reward)&&DateTime.UtcNow<nextRewardSubmission){
+                result["reward_wait_reason"]="awaiting_reward_close";return true;
+            }
+            lastRewardSubmission=reward;nextRewardSubmission=DateTime.UtcNow.AddSeconds(1);
             Call(reward,"Hide",false);
             result["ready"]=true;result["handled"]=true;
             // A close acknowledges one page, not the whole reward queue.
             result["reward_close_sequence"]=++rewardCloseSequence;
+            result["reward_close_confirmed"]=!Convert.ToBoolean(Get(Get(reward,"gameObject"),"activeInHierarchy"))
+                ||Convert.ToBoolean(Get(widget,"IsChangingStates"))
+                ||(Call(presenter,"IsShowingReward") is bool stillShown&&!stillShown);
             result["reward_close_submitted"]=true;
             return true;
         }
