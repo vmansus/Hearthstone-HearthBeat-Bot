@@ -1,6 +1,8 @@
 # Experimental support status
 
-Source preparation version: 0.3.0-rc6. Experimental prerelease; not a stable release.
+Source preparation version: 0.3.0-rc7. Experimental prerelease; not a stable release.
+
+RC7 drains consecutive post-game reward scrolls, including quest rewards without the track-only flag, pooled views and outgoing/entering animation overlap. A close acknowledges one page; the result flow waits for the queue to clear before requeueing. Choice rewards and ambiguous ready views remain blocked, and unchanged reward pages still time out. The actual adapter has isolated fake-client coverage; consecutive live 50-gold rewards have not yet been reproduced with this build.
 
 RC6 uses the release ID returned by GitHub draft creation instead of relying on an immediately updated tag/list index. Asset uploads and final digest checks stay bound to that ID; eventual inventory reads are retried before publication. Runtime action logic is unchanged.
 

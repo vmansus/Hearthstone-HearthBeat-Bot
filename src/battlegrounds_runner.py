@@ -254,7 +254,7 @@ def run():
     client = get_bound_client()
     reader = click.configure_client_ui()
     if reader is None:raise RuntimeError('酒馆战棋界面读取组件缺失')
-    dll = data_root()/'ui/EmberArk.SessionTools.v30.dll'
+    dll = data_root()/'ui/EmberArk.SessionTools.v31.dll'
     tools = {op:ClientSessionTools(client.pid,client.executable,dll,op) for op in ('game_info','ensure_bacon_solo','start_bacon_solo')}
     packets = Path(os.environ['HS_BOX_COMPONENT_PACKET'])
     stations = packets.with_name(packets.stem+'-battlegrounds_stations.json')

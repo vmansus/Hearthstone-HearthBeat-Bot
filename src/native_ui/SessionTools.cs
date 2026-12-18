@@ -234,13 +234,16 @@ namespace EmberArk.UiRead {
         // is shown. Use the scroll's normal close handler: it acknowledges the
         // reward, invokes its listeners and restores the parent hitbox.
         // Never call the parent's ContinueEvents or choose/equip a reward.
+        static long rewardCloseSequence;
         static bool TryRewardScroll(Dictionary<string,object> result){
             string scene=Convert.ToString(result["scene"]);
             if(scene!="GAMEPLAY"&&scene!="HUB"&&scene!="TOURNAMENT")return false;
             if(Convert.ToBoolean(Call(One("GameMgr"),"IsSpectator")))return false;
             if(scene=="GAMEPLAY"){
                 var end=Get(Find("EndGameScreen"),"s_instance");
-                if(!Convert.ToBoolean(Get(end,"m_shown"))||!Convert.ToBoolean(Get(end,"m_isShowingTrackRewards")))return false;
+                // Quest/fixed rewards do not necessarily set the track flag.
+                // Still require the post-game screen, never a live match.
+                if(!Convert.ToBoolean(Get(end,"m_shown")))return false;
             }
             var presenter=Call(One("Hearthstone.Progression.RewardTrackManager"),"GetRewardPresenter");
             if(!(Call(presenter,"IsShowingReward") is bool shown&&shown))return false;
@@ -248,11 +251,21 @@ namespace EmberArk.UiRead {
             var active=new List<object>();
             foreach(var scroll in Call(Find("UnityEngine.Object"),"FindObjectsOfType",type) as IEnumerable??new object[0])
                 if(Convert.ToBoolean(Get(Get(scroll,"gameObject"),"activeInHierarchy")))active.Add(scroll);
-            if(active.Count!=1)return false;
-            var reward=active[0];var widget=Get(reward,"m_widget");
-            result["stage"]="reward_scroll";result["screen_instance"]=reward.GetHashCode();
+            result["stage"]="reward_scroll";
             result["ready"]=false;result["reward_pending"]=true;
-            if(!(Get(widget,"IsReady") is bool ready&&ready)||Convert.ToBoolean(Get(widget,"IsChangingStates")))return true;
+            result["reward_close_sequence"]=rewardCloseSequence;
+            result["active_reward_count"]=active.Count;
+            if(active.Count==0){result["reward_wait_reason"]="reward_view_pending";return true;}
+            // The outgoing scroll may remain active during the next one's
+            // entrance animation. Only one ready, stable candidate may close.
+            var candidates=new List<object>();
+            foreach(var scroll in active){
+                var view=Get(scroll,"m_widget");
+                if(Get(view,"IsReady") is bool ready&&ready&&!Convert.ToBoolean(Get(view,"IsChangingStates")))candidates.Add(scroll);
+            }
+            if(candidates.Count!=1){result["reward_wait_reason"]="reward_animation_or_ambiguous";return true;}
+            var reward=candidates[0];var widget=Get(reward,"m_widget");
+            result["screen_instance"]=reward.GetHashCode();
             object model=null;
             foreach(var method in widget.GetType().GetMethods(F)){
                 var ps=method.GetParameters();
@@ -264,7 +277,9 @@ namespace EmberArk.UiRead {
             if(list==null||!(Get(list,"ChooseOne") is bool choose)||choose)return true;
             if(reward.GetType().GetMethod("Hide",F,null,new[]{typeof(bool)},null)==null)return true;
             Call(reward,"Hide",false);
-            result["ready"]=true;result["handled"]=true;result["reward_pending"]=false;
+            result["ready"]=true;result["handled"]=true;
+            // A close acknowledges one page, not the whole reward queue.
+            result["reward_close_sequence"]=++rewardCloseSequence;
             result["reward_close_submitted"]=true;
             return true;
         }

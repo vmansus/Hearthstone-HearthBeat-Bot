@@ -106,7 +106,7 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
     print(f"已绑定炉石客户端 PID {client.pid}：{client.executable}", flush=True)
     from src.client_session_tools import ClientSessionTools
     health=ClientSessionTools(client.pid,client.executable,
-                              APP_ROOT/'ui/EmberArk.SessionTools.v30.dll','game_info')
+                              APP_ROOT/'ui/EmberArk.SessionTools.v31.dll','game_info')
     try:
         state=health.execute()
         if state.get('scene')=='FATAL_ERROR':
@@ -207,7 +207,7 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
         threading.Thread(target=control,name='desktop-control',daemon=True).start()
         from src.client_recovery import WorkerHealthPublisher
         health_reporter=WorkerHealthPublisher(ClientSessionTools(pid,game_executable,
-            APP_ROOT/'ui/EmberArk.SessionTools.v30.dll','game_info'),
+            APP_ROOT/'ui/EmberArk.SessionTools.v31.dll','game_info'),
             APP_ROOT/'runtime'/f'client-health-{pid}.json',os.getpid(),pid)
         health_reporter.start();atexit.register(health_reporter.close)
         if collector is not None:collector.start_monitor()
@@ -477,7 +477,7 @@ class DesktopApp:
         from web_ui import load_config
         backend=load_config().get('input_backend','isolated_client')
         component_dir=APP_ROOT/'ui' if backend=='isolated_client' else native
-        required=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v30.dll','EmberArk.UiRead.v060.dll') if backend=='isolated_client' else ('csystem.dll','hs.dll','interception.dll','inject-util.exe')
+        required=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v31.dll','EmberArk.UiRead.v060.dll') if backend=='isolated_client' else ('csystem.dll','hs.dll','interception.dll','inject-util.exe')
         missing = [name for name in required if not (component_dir / name).is_file()]
         if missing:
             self._start_error("运行组件缺少：" + ", ".join(missing),
@@ -554,7 +554,7 @@ class DesktopApp:
             if client is None:
                 raise TimeoutError("两分钟内未找到指定路径的炉石窗口")
             from src.client_session_tools import ClientSessionTools
-            ready_reader=ClientSessionTools(client.pid,client.executable,APP_ROOT/'ui/EmberArk.SessionTools.v30.dll','game_info')
+            ready_reader=ClientSessionTools(client.pid,client.executable,APP_ROOT/'ui/EmberArk.SessionTools.v31.dll','game_info')
             try:
                 from src.startup_ui import continue_startup
                 cancelled=lambda:self.closing or generation!=self.launch_generation
@@ -785,7 +785,7 @@ class DesktopApp:
                     self.recovery_health=WorkerHealthFile(APP_ROOT/'runtime'/f'client-health-{client.pid}.json',client.pid,self.process.pid)
             elif health is None or getattr(health,'in_worker',False):
                 if health is not None:health.close()
-                self.recovery_health=ClientHealthPoller(client,APP_ROOT/'ui/EmberArk.SessionTools.v30.dll')
+                self.recovery_health=ClientHealthPoller(client,APP_ROOT/'ui/EmberArk.SessionTools.v31.dll')
             fatal=self.recovery_health.confirmed_fatal()
             if not fatal:return
             if self.recovery_request is None:
