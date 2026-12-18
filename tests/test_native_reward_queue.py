@@ -1,0 +1,87 @@
+"""Run the actual reward adapter against isolated, original fake UI objects."""
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+HARNESS = r'''
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using EmberArk.UiRead;
+public class SceneMgr { public static SceneMgr Get()=>new SceneMgr(); public string GetMode()=>"GAMEPLAY"; }
+public class GameMgr { public static bool spectator; public static GameMgr Get()=>new GameMgr(); public bool IsSpectator()=>spectator; }
+public class EndGameScreen { public static EndGameScreen s_instance=new EndGameScreen(); public bool m_shown=true; public bool m_isShowingTrackRewards=false; }
+public class GameObject { public bool activeInHierarchy=true; }
+public class RewardList { public bool ChooseOne; }
+public class Model { public RewardList RewardList=new RewardList(); }
+public class Widget {
+ public bool IsReady=true; public bool IsChangingStates; public Model model=new Model();
+ public bool GetDataModel(int key,out Model value){value=model;return true;}
+}
+namespace UnityEngine {
+ public class Object { public static object[] views=new object[0]; public static object[] FindObjectsOfType(Type type)=>views; }
+}
+namespace Hearthstone.Progression {
+ public class RewardScroll {
+  public GameObject gameObject=new GameObject(); public Widget m_widget=new Widget(); public int closes;
+  public Action onHide;
+  public void Hide(bool animation){closes++;m_widget.IsChangingStates=true;onHide?.Invoke();}
+ }
+ public class Presenter { public bool IsShowingReward()=>true; }
+ public class RewardTrackManager { public static RewardTrackManager Get()=>new RewardTrackManager(); public Presenter GetRewardPresenter()=>new Presenter(); }
+}
+public class Program {
+ static MethodInfo method=typeof(SessionTools).GetMethod("TryRewardScroll",BindingFlags.Static|BindingFlags.NonPublic);
+ static Dictionary<string,object> Poll(){
+  var result=new Dictionary<string,object>{{"scene","GAMEPLAY"}};
+  bool found=(bool)method.Invoke(null,new object[]{result});result["found"]=found;return result;
+ }
+ static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
+ public static void Main(){
+  var first=new Hearthstone.Progression.RewardScroll();UnityEngine.Object.views=new object[]{first};
+  var a=Poll();Check(first.closes==1,"non-track quest reward was skipped");
+  Check((bool)a["reward_pending"],"one close released the entire queue");
+  long sequence=(long)a["reward_close_sequence"];
+  // Pool reuses the exact same scroll and model for another identical reward.
+  first.m_widget.IsChangingStates=false;
+  var b=Poll();Check(first.closes==2,"pooled second reward was skipped");
+  Check((long)b["reward_close_sequence"]>sequence,"pooled reward was not progress");
+  var second=new Hearthstone.Progression.RewardScroll();
+  UnityEngine.Object.views=new object[]{first,second};
+  var c=Poll();Check(second.closes==1&&first.closes==2,"outgoing animation blocked next ready reward");
+  first.m_widget.IsChangingStates=false;second.m_widget.IsChangingStates=false;
+  var ambiguous=Poll();Check(first.closes==2&&second.closes==1&&(bool)ambiguous["reward_pending"],"ambiguous visible rewards were clicked");
+  UnityEngine.Object.views=new object[]{second};second.m_widget.model.RewardList.ChooseOne=true;
+  var choice=Poll();Check(second.closes==1&&(bool)choice["reward_pending"],"choice reward was automatically acknowledged");
+  second.m_widget.model.RewardList.ChooseOne=false;EndGameScreen.s_instance.m_shown=false;
+  Check(!(bool)Poll()["found"]&&second.closes==1,"live game received reward input");
+  EndGameScreen.s_instance.m_shown=true;GameMgr.spectator=true;
+  Check(!(bool)Poll()["found"]&&second.closes==1,"spectator received reward input");
+  GameMgr.spectator=false;UnityEngine.Object.views=new object[0];
+  var gap=Poll();Check((bool)gap["found"]&&(bool)gap["reward_pending"],"presenter animation gap released the queue");
+  Console.WriteLine("Reward queue adapter scenarios passed.");
+ }
+}
+'''
+
+
+class NativeRewardQueueTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('dotnet'), 'Requires the .NET SDK (installed in CI)')
+    def test_real_adapter_drains_pooled_and_overlapping_reward_views(self):
+        root=Path(__file__).resolve().parents[1]
+        project=root/'src/native_ui/EmberArk.SessionTools.csproj'
+        with tempfile.TemporaryDirectory(prefix='hearthbeat-rewards-') as directory:
+            folder=Path(directory)
+            (folder/'Program.cs').write_text(HARNESS,encoding='utf8')
+            (folder/'Harness.csproj').write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+                '<TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup>'
+                '<ProjectReference Include="'+escape(str(project),{'"':'&quot;'})+'" />'
+                '</ItemGroup></Project>',encoding='utf8')
+            result=subprocess.run(['dotnet','run','--project',str(folder/'Harness.csproj'),
+                '--configuration','Release','--nologo'],capture_output=True,text=True,timeout=180)
+            self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
+            self.assertIn('Reward queue adapter scenarios passed.',result.stdout)

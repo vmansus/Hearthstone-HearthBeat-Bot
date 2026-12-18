@@ -18,3 +18,21 @@ class ResultProgressTests(unittest.TestCase):
  def test_waiting_for_new_game_never_triggers_result_timeout(self):
   p=ResultProgress();packet=dict(scene='GAMEPLAY',game_over=False,ready=False);p.observe(packet,0)
   self.assertFalse(p.observe(packet,120)['result_timed_out'])
+ def test_pooled_reward_page_receipts_reset_progress_without_new_object(self):
+  p=ResultProgress()
+  for sequence in range(1,6):
+   state=p.observe(dict(scene='GAMEPLAY',game_over=True,stage='reward_scroll',screen_instance=7,reward_close_sequence=sequence),sequence*30)
+   self.assertTrue(state['state_changed']);self.assertFalse(state['stalled'])
+ def test_close_waits_for_following_reward_before_releasing_menu(self):
+  p=ResultProgress();closed=dict(reward_close_submitted=True,reward_pending=False)
+  p.wait_for_rewards(closed,0);self.assertTrue(closed['reward_pending'])
+  gap=dict(scene='TOURNAMENT',click_required=True);p.wait_for_rewards(gap,1)
+  self.assertTrue(gap['reward_pending']);self.assertFalse(gap['click_required'])
+  second=dict(reward_close_submitted=True);p.wait_for_rewards(second,1.5)
+  gap=dict(scene='TOURNAMENT');p.wait_for_rewards(gap,3)
+  self.assertTrue(gap['reward_pending'])
+  clean=dict(scene='TOURNAMENT');p.wait_for_rewards(clean,3.5)
+  self.assertFalse(clean.get('reward_pending',False))
+ def test_unchanged_blocked_reward_in_menu_still_times_out(self):
+  p=ResultProgress();packet=dict(scene='TOURNAMENT',stage='reward_scroll',reward_pending=True)
+  p.observe(packet,0);self.assertTrue(p.observe(packet,90)['result_timed_out'])

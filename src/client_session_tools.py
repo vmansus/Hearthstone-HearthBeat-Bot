@@ -78,7 +78,7 @@ def continue_bound_result():
     from src.result_progress import ResultProgress
     progress=getattr(_bound_result_reader,'_result_progress',None)
     if progress is None:progress=_bound_result_reader._result_progress=ResultProgress()
-    now=time.monotonic();result.update(progress.observe(result,now))
+    now=time.monotonic();progress.wait_for_rewards(result,now);result.update(progress.observe(result,now))
     try:
         from src.component_packet_store import PacketPublisher
         if result.get('state_changed') or now-getattr(_bound_result_reader,'_last_result_audit_at',-10)>=2:

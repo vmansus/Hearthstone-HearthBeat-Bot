@@ -36,3 +36,10 @@ class RankedResultInputTests(unittest.TestCase):
    self.call(backend,100.1)
   self.assertEqual(publisher.call_count,2)
   self.assertEqual(publisher.return_value.publish.call_args.args[0]['scene'],'TOURNAMENT')
+ def test_reward_close_and_next_page_gap_never_click_parent(self):
+  backend=Mock();self.result.update(stage='reward_scroll',reward_close_submitted=True,reward_pending=False)
+  self.assertTrue(self.call(backend,100)['reward_pending'])
+  self.result=dict(scene='TOURNAMENT',click_required=False)
+  self.assertTrue(self.call(backend,101)['reward_pending'])
+  self.assertFalse(self.call(backend,102).get('reward_pending',False))
+  backend.click.assert_not_called()

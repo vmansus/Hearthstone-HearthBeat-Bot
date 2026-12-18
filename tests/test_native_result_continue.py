@@ -33,6 +33,16 @@ class NativeResultContinueTests(unittest.TestCase):
                 self.assertEqual(self.ns['QuittingBattle'](),expected)
             continuation.assert_not_called()
 
+    def test_multiple_rewards_and_menu_animation_gap_are_drained_before_requeue(self):
+        replies=[dict(scene='GAMEPLAY',reward_pending=True,reward_close_submitted=True),
+                 dict(scene='TOURNAMENT',reward_pending=True),
+                 dict(scene='TOURNAMENT',reward_pending=True,reward_close_submitted=True),
+                 dict(scene='TOURNAMENT',reward_pending=True),dict(scene='TOURNAMENT')]
+        with patch('src.client_session_tools.continue_bound_result',side_effect=replies) as continuation:
+            self.assertEqual(self.ns['QuittingBattle'](),5)
+        self.assertEqual(continuation.call_count,5)
+        self.click.run_hearthstone_action.assert_not_called()
+
     def test_completed_log_waits_for_result_ui_when_native_over_flag_clears(self):
         replies=[dict(scene='GAMEPLAY',game_over=False,handled=False),
                  dict(scene='GAMEPLAY',game_over=True,handled=True),
