@@ -157,7 +157,7 @@ class DesktopUpdates:
             '--update-handoff', packet['token']], cwd=staged['application'], env=environment,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         app.closing = True
-        app.root.destroy()
+        # The owning poll loop destroys Tk exactly once, then releases its lease.
 
 
 def finish_handoff(app, packet):
