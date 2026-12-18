@@ -77,7 +77,9 @@ try:
  checks=json.loads((Path(bootstrap['application'])/'desktop-self-check.json').read_text(encoding='utf8'))
  if any(value!='ok' for value in checks['checks'].values()):raise RuntimeError('Packaged dependency self-check failed: '+json.dumps(checks['checks']))
  if sorted(p.name for p in DOWNLOAD.iterdir())!=[exe.name]:raise RuntimeError('Download test directory contained a sidecar file')
- save(state='passed',version=desktop['version'],title=desktop['title'],single_file_only=True,foreground_unchanged=True,sidebar_scales=[1.0,1.5,2.0],dependencies=checks['checks'],data=str(DATA),application=bootstrap['application'],no_game_started=True)
+ from verify_update_handoff import verify_update_handoff
+ handoff_checked=verify_update_handoff(ROOT,DATA,exe,bootstrap['application'],args.version)
+ save(state='passed',version=desktop['version'],title=desktop['title'],single_file_only=True,foreground_unchanged=True,sidebar_scales=[1.0,1.5,2.0],dependencies=checks['checks'],data=str(DATA),application=bootstrap['application'],no_game_started=True,update_handoff_checked=handoff_checked)
 except Exception as exc:
  save(state='failed',error=str(exc),traceback=traceback.format_exc())
  raise SystemExit(1)
