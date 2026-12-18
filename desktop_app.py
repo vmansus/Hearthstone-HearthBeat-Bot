@@ -332,6 +332,8 @@ class DesktopApp:
         self.applied_daily_start = self.daily_start.get()
         self.applied_daily_end = self.daily_end.get()
         self.status = tk.StringVar(value="待机")
+        from src.desktop_updates import DesktopUpdates
+        self.updates = DesktopUpdates(self, config)
         self._build()
         if background:
             self.root.update_idletasks()
@@ -445,6 +447,7 @@ class DesktopApp:
         config = load_config()
         before = dict(config)
         config.update(options.as_dict())
+        config.update(self.updates.preferences())
         config.pop('name',None)
         config.update(recommendation_source=source,log_level=self.log_level.get(),
                       log_root=self.log_root.get().strip(),
@@ -467,6 +470,10 @@ class DesktopApp:
         return True
 
     def _start(self, scheduled=False, schedule_key=None):
+        if getattr(getattr(self,'updates',None),'armed',False):
+            self._append('已安排更新交接，等待旧 Worker 退出；未启动重复任务。')
+            return
+        self._update_handoff_start = getattr(self,'_update_resume_client',None) is not None
         if self.process is not None or self.launch_pending:
             return
         game_path = self.game_exe.get().strip()
@@ -536,7 +543,7 @@ class DesktopApp:
         if scheduled:
             self.next_schedule_attempt = time.monotonic() + 60
             self.schedule_running_key = None
-        else:
+        elif not getattr(self,'_update_handoff_start',False):
             self.messagebox.showerror("启动失败", message)
 
     def _locate_client(self, generation, game_path, launcher_path, mode, recovery=False):
@@ -547,10 +554,16 @@ class DesktopApp:
         client=None
         try:
             if self.closing or generation!=self.launch_generation:return
-            if not clients_for_executable(game_path):
-                guard=launch_game(game_path, launcher_path, mode,require_existing_launcher=recovery,
-                            recovery_launch_args=getattr(self,'recovery_launch_args',[]) if recovery else None)
-            client = wait_for_client(game_path,cancelled=lambda: self.closing or generation!=self.launch_generation)
+            resume_client=getattr(self,'_update_resume_client',None)
+            self._update_resume_client=None
+            if resume_client is not None:
+                if not resume_client.is_alive():raise RuntimeError('更新前绑定的客户端已退出；未改绑或重开游戏')
+                client=resume_client
+            else:
+                if not clients_for_executable(game_path):
+                    guard=launch_game(game_path, launcher_path, mode,require_existing_launcher=recovery,
+                                recovery_launch_args=getattr(self,'recovery_launch_args',[]) if recovery else None)
+                client = wait_for_client(game_path,cancelled=lambda: self.closing or generation!=self.launch_generation)
             if client is None:
                 raise TimeoutError("两分钟内未找到指定路径的炉石窗口")
             from src.client_session_tools import ClientSessionTools
@@ -770,6 +783,7 @@ class DesktopApp:
         self._send_control('log_level:'+value)
 
     def _tick_recovery(self):
+        if getattr(getattr(self,'updates',None),'armed',False):return
         if (not getattr(self,'automation_requested',False) or self.closing
                 or self.stop_for_schedule or getattr(self,'_recovery_install_hold',False)
                 or not self.recovery_enabled.get()):return
@@ -835,6 +849,8 @@ class DesktopApp:
                 break
             if kind == "log":
                 self._append(value)
+            elif kind == 'update':
+                self.updates.event(*value)
             elif kind == "client_ready":
                 generation, client = value
                 if generation != self.launch_generation:
@@ -882,6 +898,7 @@ class DesktopApp:
                     self._worker_job = None
                 self._append(f"自动对战进程已退出（代码 {code}）。")
                 self.process = None
+                self.updates.worker_exited(code)
                 self.stop_requested_at = None
                 self.status.set("已停止" if code == 0 else "异常退出")
                 if code==3:
@@ -901,6 +918,7 @@ class DesktopApp:
                 self.process.terminate()
             self.stop_requested_at = None
         self._tick_recovery()
+        self.updates.tick()
         if self.closing and self.process is None and not self.launch_pending:
             self.root.destroy()
             return
@@ -969,6 +987,8 @@ def main(argv):
             report=dict(frozen=bool(getattr(sys,'frozen',False)),title=app.root.title(),version=PRODUCT_VERSION,
                 verification_desktop_bound=verification_desktop_bound,
                 log_level=app.log_level.get(),queue_modes=list(QUEUE_MODE_LABELS.values()),
+                update_check_enabled=app.updates.check_enabled.get(),
+                update_auto_enabled=app.updates.auto.get(),
                 username_input_present=hasattr(app,'name'),
                 navigation_width=app.navigation_frame.winfo_width(),
                 brand_width=app.brand_label.winfo_width(),
@@ -1013,16 +1033,27 @@ def main(argv):
         return _bot_process(argv[1], int(argv[2]), argv[3], argv[4])
     if argv and argv[0] == "--self-check":
         return _self_check()
+    handoff = None
+    if argv[:1] == ['--update-handoff']:
+        if len(argv) != 2:return 2
+        from src.app_paths import user_data_dir
+        from src.app_updates import wait_for_handoff
+        handoff = wait_for_handoff(user_data_dir(), argv[1], APP_ROOT, PRODUCT_VERSION)
+        argv = ['--background']
     if argv and argv!=["--background"]:
         return 2
     from src.desktop_instance import DesktopInstance
     lease = DesktopInstance()
     try:
         if not lease.owner:
+            if handoff is not None:raise RuntimeError('更新交接时已有其他控制窗口，未重复启动')
             lease.request_show()
             return 0
         app = DesktopApp(background=bool(argv))
         app._desktop_instance = lease
+        if handoff is not None:
+            from src.desktop_updates import finish_handoff
+            finish_handoff(app, handoff)
         app.run()
     finally:
         lease.close()

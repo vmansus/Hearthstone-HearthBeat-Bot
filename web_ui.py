@@ -53,6 +53,9 @@ IS_ADMIN = _is_admin()
 
 # ---------------------------------------------------------------- 配置持久化
 DEFAULT_CONFIG = {
+    "update_check_enabled": True,
+    "update_auto_enabled": False,
+    "update_prereleases": True,
     "rank_hold_enabled": False,
     "log_level": "INFO",
     "input_backend": "isolated_client",
