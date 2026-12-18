@@ -134,6 +134,30 @@ def build_natural_page(app, notebook, EMOTE_LABELS):
               style='Muted.TLabel').pack(anchor='w', pady=(18, 0))
 
 
+def build_updates_page(app, notebook):
+    from src.app_identity import PRODUCT_VERSION
+    page = ttk.Frame(notebook, padding=(24, 8, 24, 8))
+    notebook.add(page, text='程序更新')
+    outer, body = card(page, 'GitHub 更新', '当前版本 ' + PRODUCT_VERSION + ' · 仅使用本项目公开发布的构建')
+    outer.pack(fill='x')
+    ttk.Checkbutton(body, text='启动时检查更新，运行期间每 6 小时检查一次', variable=app.updates.check_enabled).pack(anchor='w')
+    ttk.Checkbutton(body, text='自动下载，并在本局结束后切换新版', variable=app.updates.auto).pack(anchor='w')
+    ttk.Checkbutton(body, text='接收测试版更新（RC / Beta / Alpha）', variable=app.updates.prereleases).pack(anchor='w')
+    ttk.Label(body, textvariable=app.updates.status, style='CardMuted.TLabel', wraplength=650).pack(anchor='w', fill='x', pady=(16, 12))
+    actions = ttk.Frame(body, style='Card.TFrame'); actions.pack(fill='x')
+    ttk.Button(actions, text='检查更新', command=app.updates.check).pack(side='left')
+    ttk.Button(actions, text='后台下载新版', command=app.updates.download).pack(side='left', padx=8)
+    ttk.Button(actions, text='本局结束后应用', command=app.updates.apply, style='Primary.TButton').pack(side='left')
+    note, contents = card(page, '对局不中断')
+    note.pack(fill='x', pady=(18, 0))
+    for text in ('下载和验证在后台完成；失败时继续使用当前版本。',
+                 '应用更新时等待本局结束，旧 Worker 退出后再启动新版；不会强制结束游戏。',
+                 '保留本机配置与战绩，只恢复原绑定客户端；手动停止或定时到期后不自动续局。',
+                 '更新后窗口可能短暂重建；不移动系统鼠标，不激活游戏窗口。',
+                 '首次使用内置更新，需要先安装包含此功能的新版。以后无需手动下载。'):
+        ttk.Label(contents, text=text, style='CardMuted.TLabel', wraplength=650).pack(anchor='w', pady=5)
+
+
 def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     from src.app_identity import PRODUCT_VERSION
     from src.queue_mode import QUEUE_MODE_LABELS
@@ -180,7 +204,7 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
         context.set((app.deck_name.get().strip() or '尚未选择卡组')+'  /  '+app.queue_mode.get())
     app.deck_name.trace_add('write', update_context); app.queue_mode.trace_add('write', update_context); update_context()
     ttk.Label(footer, textvariable=context, style='Muted.TLabel').pack(side='left')
-    ttk.Label(footer, text='数据仅保存在本机', style='Muted.TLabel').pack(side='right')
+    ttk.Label(footer, textvariable=app.updates.status, style='Muted.TLabel', wraplength=360).pack(side='right')
     notebook = ttk.Notebook(body, style='Content.TNotebook', takefocus=False); app.notebook = notebook
     notebook.pack(fill='both', expand=True)
     app.statistics_panel = StatisticsPanel(notebook, app.game_exe.get)
@@ -189,9 +213,10 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     client = ttk.Frame(notebook, padding=(24, 8, 24, 8)); notebook.add(client, text='定时与客户端')
     app._build_natural_page(notebook)
     build_rank_hold_page(app,notebook)
-    labels = ('统计总览', '自动对战', '客户端与定时', '自然操作', '段位保持')
+    build_updates_page(app,notebook)
+    labels = ('统计总览', '自动对战', '客户端与定时', '自然操作', '段位保持', '程序更新')
     descriptions = ('段位、胜率与每一套卡组的表现。', '配置对战行为，随时查看运行进展。',
-                    '选择客户端、卡组与每天的运行时段。', '出牌优先，空闲时更自然。', '保持钻石1，并在匹配前保护传说晋级边界。')
+                    '选择客户端、卡组与每天的运行时段。', '出牌优先，空闲时更自然。', '保持钻石1，并在匹配前保护传说晋级边界。', '后台准备新版，在对局结束后切换。')
     buttons = []
     for index, text in enumerate(labels):
         b = tk.Button(nav, text=f'{index+1:02d}    {text}', command=lambda i=index:notebook.select(i),

@@ -1,6 +1,8 @@
 # Experimental support status
 
-Source preparation version: 0.3.0-rc7. Experimental prerelease; not a stable release.
+Source preparation version: 0.3.0-rc8. Experimental prerelease; not a stable release.
+
+RC8 adds opt-in automatic in-app updates from this repository's GitHub Releases. Release metadata and SHA-256 checks bind the downloaded full EXE to its workflow manifest; staging and an isolated GUI probe finish before requesting a match-boundary Worker stop. A controller handoff resumes only the original client and preserves manual-stop and schedule-cutoff intent. An older RC8-or-later launcher follows a verified installed update. RC6 and earlier need one manual upgrade to obtain the updater. This is full-package background updating, not delta patching or in-turn code replacement. Update boundary behavior has isolated regression coverage; a new full-game version-to-version live update has not yet been verified. GitHub/TLS and the project's release account are trusted; hash checks are not Authenticode signatures.
 
 RC7 drains consecutive post-game reward scrolls, including quest rewards without the track-only flag, pooled views and outgoing/entering animation overlap. A close acknowledges one page; the result flow waits for the queue to clear before requeueing. Choice rewards and ambiguous ready views remain blocked, and unchanged reward pages still time out. The actual adapter has isolated fake-client coverage; consecutive live 50-gold rewards have not yet been reproduced with this build.
 

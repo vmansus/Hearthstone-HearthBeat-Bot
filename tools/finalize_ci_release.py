@@ -26,12 +26,14 @@ def main():
     audit=json.loads((root/'build-local-release/publication-audit.json').read_text(encoding='utf8'))
     if verification.get('state')!='passed' or verification.get('version')!=version or audit.get('state')!='passed':raise ValueError('Release gates did not pass.')
     if not audit.get('payload_checked') or not audit.get('launcher_checked'):raise ValueError('Incomplete privacy audit.')
-    public_checks={key:verification[key] for key in ('state','version','single_file_only','foreground_unchanged','sidebar_scales','dependencies','no_game_started')}
+    public_checks={key:verification[key] for key in ('state','version','single_file_only','foreground_unchanged','sidebar_scales','dependencies','no_game_started','update_handoff_checked')}
+    if public_checks['update_handoff_checked'] is not True:raise ValueError('Frozen controller update handoff was not verified.')
     (args.directory/'verification.json').write_text(json.dumps(public_checks,indent=2)+'\n',encoding='utf8')
     (args.directory/'publication-audit.json').write_text(json.dumps(audit,indent=2)+'\n',encoding='utf8')
     files={p.name:digest(p) for p in sorted(args.directory.iterdir()) if p.suffix in ('.exe','.zip') or p.name in ('verification.json','publication-audit.json')}
     if list(name for name in files if name.endswith('.exe'))!=['HearthBeat-Bot-'+version+'.exe']:raise ValueError('Expected exactly one downloadable EXE.')
-    manifest=dict(schema=1,version=version,commit=sha,repository=repository,run_id=os.environ['GITHUB_RUN_ID'],files=files)
+    manifest=dict(schema=1,version=version,commit=sha,repository=repository,run_id=os.environ['GITHUB_RUN_ID'],files=files,
+        sizes={name:(args.directory/name).stat().st_size for name in files})
     (args.directory/'release-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf8')
     hashes={**files,'release-manifest.json':digest(args.directory/'release-manifest.json')}
     (args.directory/'SHA256SUMS.txt').write_text(''.join(value+'  '+name+'\n' for name,value in sorted(hashes.items())),encoding='utf8')

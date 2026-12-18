@@ -19,7 +19,7 @@ def continue_startup(client,cancelled=lambda:False):
     from src.window_geometry import read_window_geometry
     from src.isolated_input import IsolatedClientInput
     root=data_root()
-    reader=ClientSessionTools(client.pid,client.executable,root/'ui/EmberArk.SessionTools.v31.dll','startup_screen')
+    reader=ClientSessionTools(client.pid,client.executable,root/'ui/EmberArk.SessionTools.v32.dll','startup_screen')
     bridge=None
     try:
         first=reader.execute();point=startup_point(first)

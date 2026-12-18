@@ -7,5 +7,6 @@
 - Official binaries must be built and published by `.github/workflows/ci.yml`. Local checks are allowed; do not upload locally produced EXEs as official releases or overwrite release assets/tags.
 - PR workflows have read-only repository permissions and no release credentials. Keep Actions pinned to full commit SHAs. Never run public PR code on a self-hosted runner.
 - Native build contracts contain interface declarations only. Never distribute the contract DLLs or installed game assemblies. Preserve the ABI gate; client integration changes need separate compatibility evidence.
+- When changing a client-loaded component, increase its versioned assembly name and update all build/package/runtime references. A new updater package must not silently reuse an old component identity already loaded in the game process.
 - Do not stop, replace, foreground or move the real mouse for an active user game while working on development or CI. Packaged diagnostics use isolated user data and a separate desktop.
 - Follow the publication/privacy gates, preserve required third-party notices, and distinguish regression checks from live gameplay verification.

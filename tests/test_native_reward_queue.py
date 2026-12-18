@@ -27,8 +27,8 @@ namespace UnityEngine {
 namespace Hearthstone.Progression {
  public class RewardScroll {
   public GameObject gameObject=new GameObject(); public Widget m_widget=new Widget(); public int closes;
-  public Action onHide;
-  public void Hide(bool animation){closes++;m_widget.IsChangingStates=true;onHide?.Invoke();}
+  public Action onHide;public bool ignoreHide;
+  public void Hide(bool animation){closes++;if(!ignoreHide)m_widget.IsChangingStates=true;onHide?.Invoke();}
  }
  public class Presenter { public bool IsShowingReward()=>true; }
  public class RewardTrackManager { public static RewardTrackManager Get()=>new RewardTrackManager(); public Presenter GetRewardPresenter()=>new Presenter(); }
@@ -45,7 +45,9 @@ public class Program {
   var a=Poll();Check(first.closes==1,"non-track quest reward was skipped");
   Check((bool)a["reward_pending"],"one close released the entire queue");
   long sequence=(long)a["reward_close_sequence"];
+  Check((bool)a["reward_close_confirmed"],"close transition was not observed");
   // Pool reuses the exact same scroll and model for another identical reward.
+  typeof(SessionTools).GetField("nextRewardSubmission",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,DateTime.MinValue);
   first.m_widget.IsChangingStates=false;
   var b=Poll();Check(first.closes==2,"pooled second reward was skipped");
   Check((long)b["reward_close_sequence"]>sequence,"pooled reward was not progress");
@@ -62,6 +64,9 @@ public class Program {
   Check(!(bool)Poll()["found"]&&second.closes==1,"spectator received reward input");
   GameMgr.spectator=false;UnityEngine.Object.views=new object[0];
   var gap=Poll();Check((bool)gap["found"]&&(bool)gap["reward_pending"],"presenter animation gap released the queue");
+  var stuck=new Hearthstone.Progression.RewardScroll();stuck.ignoreHide=true;UnityEngine.Object.views=new object[]{stuck};
+  var pending=Poll();Check(!(bool)pending["reward_close_confirmed"],"submission was mistaken for a close acknowledgement");
+  Poll();Check(stuck.closes==1,"unconfirmed close was spammed without waiting");
   Console.WriteLine("Reward queue adapter scenarios passed.");
  }
 }

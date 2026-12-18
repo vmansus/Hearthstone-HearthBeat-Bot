@@ -1,5 +1,5 @@
 """Single-download launcher; expands bundled application files into a stable cache."""
-import ctypes,hashlib,json,os,shutil,subprocess,sys,time,traceback,zipfile
+import ctypes,hashlib,json,os,re,shutil,subprocess,sys,time,traceback,zipfile
 from pathlib import Path,PurePosixPath
 
 
@@ -48,7 +48,7 @@ def prepare_application(resources,data):
         try:ready=json.loads(marker.read_text(encoding='utf8')).get('sha256')==info['sha256']
         except (OSError,ValueError):pass
         app=cache/'EmberArk'
-        critical=('EmberArk.exe','EmberArkWorker.exe','ui/EmberArk.InputBridge.v5.dll','ui/EmberArk.SessionTools.v31.dll','ui/EmberArk.UiRead.v060.dll','cards.json')
+        critical=('EmberArk.exe','EmberArkWorker.exe','ui/EmberArk.InputBridge.v5.dll','ui/EmberArk.SessionTools.v32.dll','ui/EmberArk.UiRead.v060.dll','cards.json')
         if not ready or not all((app/name).is_file() for name in critical):
             # Repair only this exact version/hash cache. Never remove user data.
             if cache.exists():
@@ -62,10 +62,34 @@ def prepare_application(resources,data):
         kernel.CloseHandle(handle)
 
 
+def updated_launcher(resources, data):
+    """An older shortcut follows a verified newer local download after upgrade."""
+    def key(version):
+        m=re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)(\d+))?',version)
+        if not m:raise ValueError('Invalid cached version')
+        a,b,c,stage,n=m.groups()
+        return (int(a),int(b),int(c),{'alpha':0,'beta':1,'rc':2,None:3}[stage],int(n or 0))
+    try:
+        active=json.loads((data/'updates/active.json').read_text(encoding='utf8'))
+        current=json.loads((resources/'payload-info.json').read_text(encoding='utf8'))['version']
+        version=active['version']
+        if key(version)<=key(current):return None
+        expected=(data/'updates/downloads'/version/('HearthBeat-Bot-'+version+'.exe')).resolve()
+        if Path(active['launcher']).resolve()!=expected or digest(expected)!=active['digest']:return None
+        return expected
+    except (OSError,ValueError,KeyError,TypeError):return None
+
+
 def main(argv):
     resources=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
     data=Path(os.environ.get('EMBERARK_DATA_DIR') or (Path(os.environ.get('LOCALAPPDATA',Path.home()))/'EmberArk'))
     data.mkdir(parents=True,exist_ok=True)
+    if not argv or argv==['--background']:
+        newer=updated_launcher(resources,data)
+        if newer is not None:
+            environment=os.environ.copy();environment['PYINSTALLER_RESET_ENVIRONMENT']='1'
+            subprocess.Popen([str(newer),*argv],cwd=newer.parent,env=environment,creationflags=subprocess.CREATE_NO_WINDOW)
+            return 0
     app,info=prepare_application(resources,data)
     env=os.environ.copy();env['EMBERARK_DATA_DIR']=str(data);env['EMBERARK_CONFIG_PATH']=str(data/'ui_config.json')
     env['PYINSTALLER_RESET_ENVIRONMENT']='1'
