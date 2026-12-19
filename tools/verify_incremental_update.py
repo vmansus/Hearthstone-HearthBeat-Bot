@@ -43,7 +43,7 @@ def verify_incremental_update(root,data,exe,application,version,artifacts):
         digest='sha256:'+manifest['files'][exe_name],browser_download_url=base+exe_name),
         asset('release-manifest.json',outer),'')
     class LocalRanges:
-        requested=[]
+        def __init__(self):self.requested=[];self.corrupt=False
         def open(self,url):
             if url==base+'release-manifest.json':return io.BytesIO(outer)
             if url==base+'update-manifest.json':return io.BytesIO(raw)
@@ -54,9 +54,21 @@ def verify_incremental_update(root,data,exe,application,version,artifacts):
             self.requested.append((start,length))
             with payload.open('rb') as source:
                 source.seek(start);content=source.read(length)
-            yield io.BytesIO(content)
+            yield io.BytesIO(b'corrupt-member' if self.corrupt else content)
     transport=LocalRanges()
     service=UpdateService(data,'0.3.0-rc9',transport,current_application=baseline)
+    # The full frozen-handoff probe has already cached this exact EXE. Inject
+    # corruption and run the real full bootstrap/probe fallback, without another
+    # network download or changing the source application's files.
+    cached=data/'updates/downloads'/version/exe_name
+    if not cached.is_file() or sha256(cached)!=release.exe['digest'][7:]:
+        raise AssertionError('Verified full fallback package was not cached')
+    transport.corrupt=True;notices=[]
+    fallback=service.prepare(release,notify=notices.append)
+    if fallback.get('mode')!='full' or not any('回退整包' in notice for notice in notices):
+        raise AssertionError('Corrupt delta did not take the real full-package fallback')
+    if list((data/'packages').glob('.delta-staging-*')):raise AssertionError('Failed delta left partial files')
+    transport.corrupt=False;transport.requested.clear()
     staged=service.prepare(release)
     expected=next(e for e in index['files'] if e['path']=='EmberArk/EmberArk.exe')
     if transport.requested!=[(expected['offset'],expected['compressed_size'])]:raise AssertionError('Unchanged files were downloaded')
@@ -84,4 +96,4 @@ def verify_incremental_update(root,data,exe,application,version,artifacts):
     if (data/'updates/active.json').read_bytes()!=legacy:raise AssertionError('Legacy bootstrap bridge was overwritten')
     if json.loads((data/'updates/active-files.json').read_text())['digest']!=staged['digest']:
         raise AssertionError('Incremental activation pointer missing')
-    return stats
+    return dict(stats,full_fallback_checked=True)

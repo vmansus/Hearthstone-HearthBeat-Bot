@@ -68,6 +68,8 @@ def publish(directory):
 
 Download the single Windows x64 EXE. Python, project components and OCR models are included. Hearthstone and the box recommendation source must be installed separately. Read README and the support status before use.
 
+RC10+ supports verified file-level incremental updates: only changed compressed files are downloaded; unchanged runtimes and OCR models are reused locally. Validation failures fall back to the full package. Application waits for the current match to finish. RC8/RC9 need one full in-app upgrade to obtain the incremental updater.
+
 Built and verified entirely by GitHub Actions from commit `{sha}`. Unit tests, native ABI checks, payload privacy gates, isolated UI checks and packaged OCR loading passed. These checks do not establish correct live gameplay on every client version. The EXE is not Authenticode-signed. See SHA256SUMS.txt and the build provenance attestation.
 '''.format(sha=sha)
     if existing is None:
