@@ -15,7 +15,8 @@ public class EmoteHandler {
  public bool m_emotesShown=false;
  public Dictionary<EmoteType,float> m_timeSinceEmoteFinishedOpposing=new Dictionary<EmoteType,float>();
  public Dictionary<EmoteType,float> m_timeSinceEmoteFinishedFriendly=new Dictionary<EmoteType,float>();
- public bool EmoteSpamBlocked()=>false;
+ public bool failCooldown;
+ public bool EmoteSpamBlocked(){if(failCooldown)throw new Exception("not initialized");return false;}
 }
 public class Program {
  static void Check(bool valid,string message){if(!valid)throw new Exception(message);}
@@ -37,6 +38,8 @@ public class Program {
   Check((double)packet["clock"]==100,"client timer clock was not exposed");
   UnityEngine.Time.time=float.NaN;
   Check(poll()["opponent"]==null,"invalid optional timer invalidated the snapshot");
+  handler.failCooldown=true;
+  Check((bool)poll()["blocked"],"optional cooldown failure escaped the read-only snapshot");
   Console.WriteLine("Read-only opponent emote extraction passed.");
  }
 }

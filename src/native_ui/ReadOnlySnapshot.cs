@@ -256,7 +256,7 @@ namespace EmberArk.UiRead
             bool shown=Yes(Get(handler,"m_emotesShown"));
             var result=new Dictionary<string,object>{{"shown",shown}};
             result["opponent"]=OpponentEmoteTimes(handler,game);
-            result["blocked"]=Call(handler,"EmoteSpamBlocked");
+            result["blocked"]=TryCall(handler,"EmoteSpamBlocked") is bool blocked?blocked:true;
             if(!shown)return result;
             var buttons=new List<object>();
             foreach(var option in Each(Get(handler,"m_availableEmotes"))) {
