@@ -63,6 +63,8 @@ try:
  if desktop['version']!=args.version or not desktop['title'].startswith('HearthBeat Bot'):raise RuntimeError('Wrong product version/name')
  if desktop['log_level']!='INFO' or len(desktop['queue_modes'])!=3 or desktop['username_input_present']:raise RuntimeError('Release defaults failed')
  if desktop.get('update_check_enabled') is not True or desktop.get('update_auto_enabled') is not False or '程序更新' not in desktop['tabs']:raise RuntimeError('Built-in updater defaults or packaged imports failed')
+ interaction=desktop.get('natural_interaction',{})
+ if interaction.get('natural_emote_max_per_game')!=5 or interaction.get('natural_emote_interval_seconds')!=30 or interaction.get('reply_enabled') is not False or interaction.get('scroll_available') is not True:raise RuntimeError('Packaged interaction settings/defaults failed')
  if not desktop.get('brand_fits'):raise RuntimeError('Sidebar brand was clipped')
  if not desktop.get('verification_desktop_bound') or desktop.get('foreground_owned_by_probe'):
   raise RuntimeError('Probe desktop isolation failed')

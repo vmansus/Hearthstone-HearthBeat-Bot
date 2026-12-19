@@ -232,12 +232,33 @@ namespace EmberArk.UiRead
             result["launch"]=launch;
             return result;
         }
-        static object Emotes(object camera,int height) {
+        static object OpponentEmoteTimes(object handler,object game) {
+            try {
+                var map=Get(handler,"m_timeSinceEmoteFinishedOpposing");
+                var clock=Get(Find("UnityEngine.Time"),"time");
+                if(map==null||clock==null)return null;
+                double timestamp=Convert.ToDouble(clock,CultureInfo.InvariantCulture);
+                if(Double.IsNaN(timestamp)||Double.IsInfinity(timestamp))return null;
+                var ages=new Dictionary<string,object>();
+                foreach(var pair in Each(map)) {
+                    string kind=Convert.ToString(Get(pair,"Key"));
+                    if(kind!="GREETINGS"&&kind!="WELL_PLAYED"&&kind!="THANKS"&&kind!="WOW"&&kind!="OOPS"&&kind!="THREATEN")continue;
+                    var value=Get(pair,"Value");if(value==null)continue;
+                    double age=Convert.ToDouble(value,CultureInfo.InvariantCulture);
+                    if(!Double.IsNaN(age)&&!Double.IsInfinity(age)&&age>=0&&age<=30)ages[kind]=age;
+                }
+                return new Dictionary<string,object>{{"instance",(game==null?0:game.GetHashCode())+":"+handler.GetHashCode()},
+                    {"clock",timestamp},{"ages",ages}};
+            }catch{return null;} // Optional observation must not invalidate the gameplay snapshot.
+        }
+        static object Emotes(object camera,int height,object game) {
             var handler=Get(Find("EmoteHandler"),"s_instance");
             bool shown=Yes(Get(handler,"m_emotesShown"));
             var result=new Dictionary<string,object>{{"shown",shown}};
+            result["opponent"]=OpponentEmoteTimes(handler,game);
+            result["blocked"]=Call(handler,"EmoteSpamBlocked");
             if(!shown)return result;
-            result["blocked"]=Call(handler,"EmoteSpamBlocked");var buttons=new List<object>();
+            var buttons=new List<object>();
             foreach(var option in Each(Get(handler,"m_availableEmotes"))) {
                 var button=HitButton(option,camera,height);
                 button["type"]=Convert.ToString(Get(option,"m_EmoteType"));buttons.Add(button);
@@ -344,7 +365,8 @@ namespace EmberArk.UiRead
                 if(Yes(((Dictionary<string,object>)result["choice"])["shown"]))result["input_diagnostics"]=InputDiagnostics();
                 var gameMenu=Get(Find("GameMenu"),"s_instance");
                 result["game_menu"]=new Dictionary<string,object>{{"concede",Button(Get(gameMenu,"m_concedeButton"),Get(Singleton("OverlayUI"),"m_UICamera")??camera,height)}};
-                result["emotes"]=Emotes(camera,height);
+                result["emotes"]=Emotes(camera,height,game);
+                result["opponent_emotes"]=((Dictionary<string,object>)result["emotes"])["opponent"];
                 result["rewind"]=Rewind(camera,height,game);
                 result["assemble"]=Assemble(camera,height,game);
                 result["starship_hud"]=StarshipHud(camera,height,choice);

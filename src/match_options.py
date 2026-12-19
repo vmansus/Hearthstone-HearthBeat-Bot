@@ -29,6 +29,11 @@ class MatchOptions:
     natural_timing: bool = True
     natural_emote_enabled: bool = False
     natural_emote: str = "thanks"
+    natural_emote_max_per_game: int = 5
+    natural_emote_interval_seconds: int = 30
+    natural_reply_enabled: bool = False
+    natural_reply_emote: str = "same"
+    natural_reply_delay_seconds: int = 3
     natural_frequency: str = "low"
 
     @classmethod
@@ -37,7 +42,7 @@ class MatchOptions:
             raise ValueError("配置必须是对象")
         enabled_keys = ("rank_hold_enabled", "auto_concede_enabled", "start_emote_enabled",
                         "end_emote_enabled", "natural_enabled", "natural_hand", "natural_board",
-                        "natural_idle", "natural_timing", "natural_emote_enabled")
+                        "natural_idle", "natural_timing", "natural_emote_enabled", "natural_reply_enabled")
         for key in enabled_keys:
             if key in data and not isinstance(data[key], bool):
                 raise ValueError(f"{key} 必须是布尔值")
@@ -49,6 +54,14 @@ class MatchOptions:
         for key in ("start_emote", "end_emote", "natural_emote"):
             if key in data and data[key] not in EMOTES:
                 raise ValueError(f"{key} 不是支持的表情")
+        for key,low,high in (("natural_emote_max_per_game",1,50),
+                             ("natural_emote_interval_seconds",5,600),
+                             ("natural_reply_delay_seconds",1,15)):
+            value=data.get(key,cls.__dataclass_fields__[key].default)
+            if type(value) is not int or not low<=value<=high:
+                raise ValueError(f"{key} 必须是 {low} 到 {high} 的整数")
+        if data.get('natural_reply_emote','same') not in ('same',*EMOTES):
+            raise ValueError('回应表情无效')
         return cls(**{key: data[key] for key in cls.__dataclass_fields__
                       if key in data})
 

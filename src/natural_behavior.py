@@ -15,6 +15,20 @@ class NaturalBehavior:
         self.generation=None;self.turn=None;self.phase=None
         self.next_at=0.;self.deadline=0.;self.turn_seen_at=0.;self.sent_emote=False
         self.emote_attempted=False
+        self.emote_count=0;self.next_emote_at=0.;self.next_reply_poll=0.
+        self.emote_reason=None;self.emote_name=None;self.pending_reply=None
+        from src.opponent_emotes import OpponentEmoteTracker
+        self.opponent_emotes=OpponentEmoteTracker()
+
+    def _observe_opponent(self,ui,options,now):
+        if not options.natural_reply_enabled or not isinstance(ui,dict):return
+        previous_instance=self.opponent_emotes.instance
+        event=self.opponent_emotes.observe(ui.get('opponent_emotes'))
+        if previous_instance!=self.opponent_emotes.instance:self.pending_reply=None
+        if event is not None:
+            due=now+max(0.,options.natural_reply_delay_seconds-event['age'])
+            name=event['emote'] if options.natural_reply_emote=='same' else options.natural_reply_emote
+            self.pending_reply=dict(due=due,expires=now+max(0.,30-event['age']),emote=name)
 
     def _point(self,card,geometry):
         if not isinstance(card,dict) or card.get('active') is not True:return None
@@ -43,7 +57,7 @@ class NaturalBehavior:
 
     def tick(self,state,options,busy=False):
         # This return is before random sampling, UI queries and input.
-        if not options.natural_enabled or busy or state.is_my_turn or getattr(state,'is_end',False):
+        if not options.natural_enabled:
             if self.phase=='emote':self.cancel()
             else:self.phase=None
             return
@@ -52,39 +66,70 @@ class NaturalBehavior:
         turn=getattr(state,'game_num_turns_in_play',0)
         if generation!=self.generation:
             self.cancel();self.generation=generation;self.turn=None;self.sent_emote=False;self.emote_attempted=False
+            self.emote_count=0;self.next_emote_at=0.;self.next_reply_poll=0.;self.pending_reply=None
+            from src.opponent_emotes import OpponentEmoteTracker
+            self.opponent_emotes=OpponentEmoteTracker()
+        # Existing action snapshots can observe messages on our turn with no new
+        # native query. Optional replies never interrupt the action coordinator.
+        cached=getattr(self.reader,'cached',None)
+        cached_at=getattr(self.reader,'cached_at',None)
+        if type(cached_at) in (float,int) and 0<=now-cached_at<=2:
+            self._observe_opponent(cached,options,now)
+        if busy or state.is_my_turn or getattr(state,'is_end',False):
+            if self.phase=='emote':self.cancel()
+            else:self.phase=None
+            return
+        if not options.natural_reply_enabled:self.pending_reply=None
+        if self.pending_reply and now>=self.pending_reply['expires']:self.pending_reply=None
         if turn!=self.turn:
             self.turn=turn;self.turn_seen_at=now
             self.next_at=now+self.rng.uniform(*FREQUENCIES[options.natural_frequency])
-        if now<self.next_at and self.phase!='emote':return
+        poll_due=now>=self.next_reply_poll
+        reply_poll=options.natural_reply_enabled and self.emote_count<options.natural_emote_max_per_game and poll_due
+        reply_due=self.pending_reply is not None and now>=self.pending_reply['due'] and poll_due
+        proactive_due=options.natural_emote_enabled and now>=self.next_emote_at and turn>2 and now-self.turn_seen_at>=1 and poll_due
+        budget=self.emote_count<options.natural_emote_max_per_game and now>=self.next_emote_at
+        if now<self.next_at and self.phase!='emote' and not reply_poll and not (budget and (reply_due or proactive_due)):return
         geometry=self.window_reader();ui=self.reader.snapshot(0)
+        self.next_reply_poll=now+1.
         if (ui.get('width'),ui.get('height'))!=geometry.size:return
+        self._observe_opponent(ui,options,now)
         if ui.get('is_my_turn') is not False or ui.get('game_ready') is not True:
-            self._close_menu(geometry,ui);return
+            self._close_menu(geometry,ui);self.next_at=max(self.next_at,now+1);return
         if (ui.get('game_busy') or ui.get('target_mode') or ui.get('held_card')
                 or ui.get('selected_source') or ui.get('selected_suboption')
                 or (ui.get('choice') or {}).get('shown')
                 or (ui.get('assemble') or {}).get('shown') or (ui.get('rewind') or {}).get('shown')):
-            self._close_menu(geometry,ui);return
+            self._close_menu(geometry,ui);self.next_at=max(self.next_at,now+1);return
         if self.phase=='emote':
             menu=ui.get('emotes') or {}
-            if not options.natural_emote_enabled or now>=self.deadline or menu.get('blocked'):
+            enabled=options.natural_reply_enabled if self.emote_reason=='reply' else options.natural_emote_enabled
+            if not enabled or self.emote_count>=options.natural_emote_max_per_game or now>=self.deadline or menu.get('blocked'):
                 self._close_menu(geometry,ui);return
             if not menu.get('shown'):return
-            choices=[b for b in menu.get('options',[]) if b.get('type')==EMOTE_TYPES[options.natural_emote]]
+            choices=[b for b in menu.get('options',[]) if b.get('type')==EMOTE_TYPES[self.emote_name]]
             point=self._point(choices[0],geometry) if len(choices)==1 else None
             if point is None:self._close_menu(geometry,ui);return
             self.inputs.click(geometry.handle,point,'left');self.phase=None
-            self.sent_emote=True;return
-        self.next_at=now+self.rng.uniform(*FREQUENCIES[options.natural_frequency])
+            self.sent_emote=True;self.emote_count+=1
+            self.next_emote_at=now+options.natural_emote_interval_seconds
+            return
         # A pre-existing menu belongs to another operation/user.
-        if (ui.get('emotes') or {}).get('shown'):return
-        if (options.natural_emote_enabled and not self.emote_attempted and turn>2
-                and now-self.turn_seen_at>=8 and self.rng.random()<.15):
+        if (ui.get('emotes') or {}).get('shown'):
+            self.next_at=max(self.next_at,now+1);return
+        reply_due=self.pending_reply is not None and now>=self.pending_reply['due'] and now<self.pending_reply['expires']
+        if budget and not (ui.get('emotes') or {}).get('blocked') and (reply_due or proactive_due):
             point=self._point(ui.get('hero'),geometry)
             if point:
                 self.inputs.click(geometry.handle,point,'right')
                 self.emote_attempted=True;self.phase='emote';self.deadline=now+1.5
+                self.emote_reason='reply' if reply_due else 'proactive'
+                self.emote_name=self.pending_reply['emote'] if reply_due else options.natural_emote
+                if reply_due:self.pending_reply=None
+                self.next_emote_at=now+options.natural_emote_interval_seconds
             return
+        if now<self.next_at:return
+        self.next_at=now+self.rng.uniform(*FREQUENCIES[options.natural_frequency])
         if self.phase=='hover':
             self.phase=None
             # Move only; no click at this neutral location.
@@ -107,4 +152,8 @@ class NaturalBehavior:
         try:self.tick(state,options,busy)
         except Exception:
             # Optional features must never propagate errors into the battle FSM.
+            if self.phase=='emote':
+                try:self.cancel()
+                except Exception:pass
             self.phase=None;self.next_at=self.clock()+60
+            self.next_emote_at=max(self.next_emote_at,self.next_at)
