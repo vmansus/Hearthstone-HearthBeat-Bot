@@ -103,7 +103,9 @@ def build_natural_page(app, notebook, EMOTE_LABELS):
     app.natural_scroller=viewport
     def scroll(event):
         if notebook.select()!=str(app.natural_page) or event.widget.winfo_class() in ('TSpinbox','TCombobox'):return
-        if event.delta:viewport.yview_scroll(-int(event.delta/120),'units');return 'break'
+        if event.delta:
+            viewport.yview_scroll((-1 if event.delta>0 else 1)*max(1,abs(int(event.delta))//120),'units')
+            return 'break'
     app.root.bind('<MouseWheel>',scroll,add=True)
     page=inner_page
     top, inner = card(page, padding=12)
@@ -158,6 +160,13 @@ def build_natural_page(app, notebook, EMOTE_LABELS):
         app.natural_emote_limits[key]=variable
         ttk.Spinbox(row,from_=low,to=high,textvariable=variable,width=7).pack(side='right')
     ttk.Label(note,text='主动与回应共用上限和间隔，不含开局/结束表情；仍遵守游戏自身冷却。',style='CardMuted.TLabel',wraplength=230).pack(fill='x',pady=(14,0))
+    def arrange(event=None):
+        wide=content.winfo_width()>=left.winfo_reqwidth()+right.winfo_reqwidth()+16
+        content.columnconfigure(1,weight=2 if wide else 0)
+        left.grid_configure(padx=(0,16) if wide else 0)
+        right.grid_configure(row=0 if wide else 1,column=1 if wide else 0,pady=0 if wide else (12,0))
+    content.bind('<Configure>',arrange)
+    app.root.after_idle(arrange)
     ttk.Label(page, text='仅在对手回合安全空闲时发送；我方操作优先，过期回应跳过。所有操作不移动系统鼠标。',
               style='Muted.TLabel',wraplength=700).pack(anchor='w', pady=(12, 0))
 
