@@ -411,6 +411,8 @@ class DesktopApp:
                 **{key:var.get() for key,var in self.natural_vars.items()},
                 "natural_frequency":{'少量':'low','适中':'medium','较多':'high'}[self.natural_frequency.get()],
                 "natural_emote":next(key for key,value in EMOTE_LABELS.items() if value==self.natural_emote.get()),
+                **{key:int(variable.get()) for key,variable in self.natural_emote_limits.items()},
+                "natural_reply_emote":next(key for key,value in {'same':'跟随对手',**EMOTE_LABELS}.items() if value==self.natural_reply_emote.get()),
                 "auto_concede_enabled": self.concede_enabled.get(),
                 "rank_hold_enabled": self.rank_hold_enabled.get(),
                 "auto_concede_threshold": threshold,
@@ -484,7 +486,7 @@ class DesktopApp:
         from web_ui import load_config
         backend=load_config().get('input_backend','isolated_client')
         component_dir=APP_ROOT/'ui' if backend=='isolated_client' else native
-        required=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v32.dll','EmberArk.UiRead.v060.dll') if backend=='isolated_client' else ('csystem.dll','hs.dll','interception.dll','inject-util.exe')
+        required=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v32.dll','EmberArk.UiRead.v061.dll') if backend=='isolated_client' else ('csystem.dll','hs.dll','interception.dll','inject-util.exe')
         missing = [name for name in required if not (component_dir / name).is_file()]
         if missing:
             self._start_error("运行组件缺少：" + ", ".join(missing),
@@ -989,6 +991,9 @@ def main(argv):
                 log_level=app.log_level.get(),queue_modes=list(QUEUE_MODE_LABELS.values()),
                 update_check_enabled=app.updates.check_enabled.get(),
                 update_auto_enabled=app.updates.auto.get(),
+                natural_interaction={**{key:int(value.get()) for key,value in app.natural_emote_limits.items()},
+                    'reply_enabled':app.natural_vars['natural_reply_enabled'].get(),
+                    'scroll_available':hasattr(app,'natural_scroller')},
                 username_input_present=hasattr(app,'name'),
                 navigation_width=app.navigation_frame.winfo_width(),
                 brand_width=app.brand_label.winfo_width(),

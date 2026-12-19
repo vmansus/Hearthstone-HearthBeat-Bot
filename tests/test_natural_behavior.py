@@ -65,7 +65,8 @@ class NaturalBehaviorTests(unittest.TestCase):
   self.rng.random.return_value=.0;self.due()
   self.inputs.click.assert_called_once_with(5,(500,500),'right')
   self.ui['emotes']=dict(shown=True,blocked=False,options=[dict(type='THANKS',active=True,point=dict(x=300,y=350,z=20))])
- def test_emote_uses_live_button_and_is_limited_to_one_attempt_per_game(self):
+ def test_emote_uses_live_button_and_honors_a_configured_single_send(self):
+  self.options=replace(self.options,natural_emote_max_per_game=1)
   self.open_emote();self.clock=20.2;self.behavior.tick(self.state,self.options)
   self.inputs.click.assert_called_with(5,(300,350),'left')
   self.ui['emotes']['shown']=False
@@ -76,6 +77,67 @@ class NaturalBehaviorTests(unittest.TestCase):
   self.inputs.click.assert_called_with(5,(500,200),'right')
   self.assertIsNone(self.behavior.phase)
   self.assertFalse(self.behavior.sent_emote)
+
+ def test_multiple_emotes_use_independent_interval_and_shared_cap(self):
+  self.options=replace(self.options,natural_emote_max_per_game=2,natural_emote_interval_seconds=10)
+  self.open_emote();self.clock=20.2;self.behavior.tick(self.state,self.options)
+  self.ui['emotes']['shown']=False;self.clock=25;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,2)
+  self.clock=31;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,3)
+  self.ui['emotes']['shown']=True;self.clock=31.2;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.behavior.emote_count,2)
+  self.ui['emotes']['shown']=False;self.clock=100;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,4)
+
+ def observe_reply(self):
+  self.options=replace(self.options,natural_reply_enabled=True,natural_emote_enabled=False)
+  self.ui['opponent_emotes']=dict(instance='game',clock=100,ages={})
+  self.behavior.tick(self.state,self.options)
+  self.clock=1;self.ui['opponent_emotes']=dict(instance='game',clock=101,ages={'THANKS':0})
+  self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_not_called()
+
+ def test_reply_can_follow_opponent_without_proactive_emotes(self):
+  self.observe_reply();self.clock=4
+  self.ui['opponent_emotes']=dict(instance='game',clock=104,ages={'THANKS':3})
+  self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_called_once_with(5,(500,500),'right')
+  self.ui['emotes']=dict(shown=True,blocked=False,options=[dict(type='THANKS',active=True,point=dict(x=300,y=350,z=20))])
+  self.clock=4.1;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.behavior.emote_count,1)
+  self.ui['emotes']['shown']=False;self.clock=20
+  self.ui['opponent_emotes']=dict(instance='game',clock=120,ages={'THANKS':19})
+  self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,2)
+
+ def test_our_turn_observes_existing_cache_without_querying_or_sending(self):
+  self.observe_reply();self.state.is_my_turn=True;self.inputs.reset_mock();self.reader.reset_mock()
+  self.reader.cached=self.ui;self.reader.cached_at=self.clock
+  self.behavior.tick(self.state,self.options)
+  self.reader.snapshot.assert_not_called();self.inputs.click.assert_not_called();self.inputs.move.assert_not_called()
+  self.clock=40;self.state.is_my_turn=False
+  self.ui['opponent_emotes']=dict(instance='game',clock=140,ages={})
+  self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_not_called()
+
+ def test_reply_disabled_does_not_poll_early(self):
+  self.behavior.tick(self.state,self.options)
+  self.clock=.1;self.behavior.tick(self.state,self.options)
+  self.reader.snapshot.assert_not_called()
+
+ def test_budget_exhaustion_does_not_add_reply_queries(self):
+  self.observe_reply();self.behavior.emote_count=self.options.natural_emote_max_per_game
+  self.behavior.next_at=100;self.reader.reset_mock();self.clock=5
+  self.behavior.tick(self.state,self.options);self.reader.snapshot.assert_not_called()
+  self.assertFalse(self.behavior.sent_emote)
+ def test_reply_ui_failure_backs_off_instead_of_retrying_every_tick(self):
+  self.options=replace(self.options,natural_reply_enabled=True)
+  self.reader.snapshot.side_effect=RuntimeError('unavailable')
+  self.behavior.safe_tick(self.state,self.options)
+  for now in (.1,.5,1,5,30):
+   self.clock=now;self.behavior.safe_tick(self.state,self.options)
+  self.assertEqual(self.reader.snapshot.call_count,1)
  def test_disabling_cleans_up_owned_menu_once(self):
   self.open_emote();self.behavior.tick(self.state,MatchOptions())
   self.inputs.click.assert_called_with(5,(500,200),'right')

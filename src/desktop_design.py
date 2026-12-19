@@ -89,15 +89,32 @@ def build_natural_page(app, notebook, EMOTE_LABELS):
         options = MatchOptions.from_dict(load_config())
     except ValueError:
         options = MatchOptions()
-    page = ttk.Frame(notebook, padding=(24, 8, 24, 20))
+    page = ttk.Frame(notebook, padding=(24, 0, 24, 0))
     app.natural_page = page
     notebook.add(page, text='自然操作')
-    top, inner = card(page, '自然操作', '保留高效的出牌流程，在空闲时加入轻量互动。')
-    top.pack(fill='x', pady=(0, 16))
+    viewport=tk.Canvas(page,bg=BG,highlightthickness=0,borderwidth=0)
+    scrollbar=ttk.Scrollbar(page,orient='vertical',command=viewport.yview)
+    scrollbar.pack(side='right',fill='y');viewport.pack(side='left',fill='both',expand=True)
+    viewport.configure(yscrollcommand=scrollbar.set)
+    inner_page=ttk.Frame(viewport,padding=(0,8,0,20))
+    window=viewport.create_window((0,0),window=inner_page,anchor='nw')
+    inner_page.bind('<Configure>',lambda event:viewport.configure(scrollregion=viewport.bbox('all')))
+    viewport.bind('<Configure>',lambda event:viewport.itemconfigure(window,width=event.width))
+    app.natural_scroller=viewport
+    def scroll(event):
+        if notebook.select()!=str(app.natural_page) or event.widget.winfo_class() in ('TSpinbox','TCombobox'):return
+        if event.delta:
+            viewport.yview_scroll((-1 if event.delta>0 else 1)*max(1,abs(int(event.delta))//120),'units')
+            return 'break'
+    app.root.bind('<MouseWheel>',scroll,add=True)
+    page=inner_page
+    top, inner = card(page, padding=12)
+    top.pack(fill='x', pady=(0, 12))
     app.natural_vars = {}
     master = tk.BooleanVar(value=options.natural_enabled)
     app.natural_vars['natural_enabled'] = master
-    ttk.Checkbutton(inner, text='启用自然操作', variable=master).pack(anchor='w')
+    ttk.Checkbutton(inner, text='启用自然操作', variable=master).pack(side='left')
+    ttk.Label(inner,text='出牌始终优先，关闭后恢复原有效率',style='CardMuted.TLabel').pack(side='right')
     content = ttk.Frame(page)
     content.pack(fill='both', expand=True)
     content.columnconfigure(0, weight=3)
@@ -106,32 +123,52 @@ def build_natural_page(app, notebook, EMOTE_LABELS):
     left.grid(row=0, column=0, sticky='nsew', padx=(0, 16))
     for key, label in (
         ('natural_hand', '查看手牌'), ('natural_board', '查看场面与英雄'),
-        ('natural_timing', '自然点击与拖动节奏'), ('natural_idle', '等待时的小动作'),
-        ('natural_emote_enabled', '偶尔发表情 · 每局最多一次')):
+        ('natural_timing', '自然点击与拖动节奏'), ('natural_idle', '等待时的小动作')):
         v = tk.BooleanVar(value=getattr(options, key)); app.natural_vars[key] = v
         ttk.Checkbutton(body, text=label, variable=v).pack(anchor='w', pady=2)
     row = ttk.Frame(body, style='Card.TFrame'); row.pack(fill='x', pady=(18, 0))
-    ttk.Label(row, text='动作频率', style='CardMuted.TLabel').pack(side='left')
+    ttk.Label(row, text='闲置动作频率', style='CardMuted.TLabel').pack(side='left')
     app.natural_frequency = tk.StringVar(value={'low':'少量', 'medium':'适中', 'high':'较多'}[options.natural_frequency])
     ttk.Combobox(row, textvariable=app.natural_frequency, values=('少量','适中','较多'),
                  state='readonly', width=10).pack(side='right')
-    row = ttk.Frame(body, style='Card.TFrame'); row.pack(fill='x', pady=(12, 2))
-    ttk.Label(row, text='互动表情', style='CardMuted.TLabel').pack(side='left')
+    for text in ('查看手牌和场面只在对手回合执行。',
+                 '换牌、抉择、发现和选择目标期间，不插入闲置动作。',
+                 '表情使用右侧独立的间隔和每局上限。'):
+        ttk.Label(body,text=text,style='CardMuted.TLabel',wraplength=300).pack(anchor='w',fill='x',pady=(18,0))
+    right, note = card(content, '互动表情', padding=16)
+    right.grid(row=0, column=1, sticky='new')
+    for key,label in (('natural_emote_enabled','主动发表情'),('natural_reply_enabled','回应对手表情')):
+        variable=tk.BooleanVar(value=getattr(options,key));app.natural_vars[key]=variable
+        ttk.Checkbutton(note,text=label,variable=variable).pack(anchor='w')
+    def interaction_row(label):
+        row=ttk.Frame(note,style='Card.TFrame');row.pack(fill='x',pady=(9,0))
+        ttk.Label(row,text=label,style='CardMuted.TLabel').pack(side='left')
+        return row
+    row=interaction_row('主动表情')
     app.natural_emote = tk.StringVar(value=EMOTE_LABELS[options.natural_emote])
     ttk.Combobox(row, textvariable=app.natural_emote, values=list(EMOTE_LABELS.values()),
                  state='readonly', width=10).pack(side='right')
-    right, note = card(content, '始终让出牌优先')
-    right.grid(row=0, column=1, sticky='new')
-    for title, desc in (
-        ('只在空闲时查看', '查看手牌和场面的动作只在对手回合执行。'),
-        ('连续操作不打断', '换牌、抉择、发现及选择目标期间，不穿插闲置动作。'),
-        ('关闭即恢复原节奏', '关闭总开关后，保留原来的出牌效率。')):
-        ttk.Label(note, text=title, style='CardTitle.TLabel').pack(anchor='w', pady=(18, 6))
-        label = ttk.Label(note, text=desc, style='CardMuted.TLabel', wraplength=235)
-        label.pack(fill='x')
-        note.bind('<Configure>', lambda e, w=label: w.configure(wraplength=max(120, e.width)), add=True)
-    ttk.Label(page, text='所有动作仅作用于已绑定的游戏客户端，不移动系统鼠标。',
-              style='Muted.TLabel').pack(anchor='w', pady=(18, 0))
+    row=interaction_row('回应表情')
+    replies={'same':'跟随对手',**EMOTE_LABELS}
+    app.natural_reply_emote=tk.StringVar(value=replies[options.natural_reply_emote])
+    ttk.Combobox(row,textvariable=app.natural_reply_emote,values=list(replies.values()),state='readonly',width=10).pack(side='right')
+    app.natural_emote_limits={}
+    for key,label,low,high in (('natural_emote_max_per_game','每局总上限',1,50),
+                             ('natural_emote_interval_seconds','最短间隔（秒）',5,600),
+                             ('natural_reply_delay_seconds','回应延迟（秒）',1,15)):
+        row=interaction_row(label);variable=tk.StringVar(value=str(getattr(options,key)))
+        app.natural_emote_limits[key]=variable
+        ttk.Spinbox(row,from_=low,to=high,textvariable=variable,width=7).pack(side='right')
+    ttk.Label(note,text='主动与回应共用上限和间隔，不含开局/结束表情；仍遵守游戏自身冷却。',style='CardMuted.TLabel',wraplength=230).pack(fill='x',pady=(14,0))
+    def arrange(event=None):
+        wide=content.winfo_width()>=left.winfo_reqwidth()+right.winfo_reqwidth()+16
+        content.columnconfigure(1,weight=2 if wide else 0)
+        left.grid_configure(padx=(0,16) if wide else 0)
+        right.grid_configure(row=0 if wide else 1,column=1 if wide else 0,pady=0 if wide else (12,0))
+    content.bind('<Configure>',arrange)
+    app.root.after_idle(arrange)
+    ttk.Label(page, text='仅在对手回合安全空闲时发送；我方操作优先，过期回应跳过。所有操作不移动系统鼠标。',
+              style='Muted.TLabel',wraplength=700).pack(anchor='w', pady=(12, 0))
 
 
 def build_updates_page(app, notebook):

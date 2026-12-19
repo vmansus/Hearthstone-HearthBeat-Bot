@@ -2,7 +2,7 @@
 import argparse,hashlib,json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-NAMES=('EmberArk.UiRead.v060.dll','EmberArk.SessionTools.v32.dll','EmberArk.InputBridge.v5.dll')
+NAMES=('EmberArk.UiRead.v061.dll','EmberArk.SessionTools.v32.dll','EmberArk.InputBridge.v5.dll')
 
 
 def fingerprint():

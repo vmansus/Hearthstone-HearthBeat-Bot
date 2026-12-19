@@ -47,7 +47,7 @@ def configure_client_ui(dll_path=None):
     hwnd=get_HS_hwnd();pid=win32process.GetWindowThreadProcessId(hwnd)[1]
     if ui_reader is not None and ui_reader.pid==pid:return ui_reader
     if ui_reader is not None:ui_reader.close()
-    dll=Path(dll_path) if dll_path else data_root()/'ui'/'EmberArk.UiRead.v060.dll'
+    dll=Path(dll_path) if dll_path else data_root()/'ui'/'EmberArk.UiRead.v061.dll'
     if not dll.is_file():return None
     ui_reader=ClientUiReader(pid,psutil.Process(pid).exe(),dll)
     return ui_reader

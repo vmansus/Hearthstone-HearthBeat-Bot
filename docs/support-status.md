@@ -1,6 +1,8 @@
 # Experimental support status
 
-Source preparation version: 0.3.0-rc8. Experimental prerelease; not a stable release.
+Source preparation version: 0.3.0-rc9. Experimental prerelease; not a stable release.
+
+RC9 makes natural emote limits/intervals configurable (default five sends per game, at least 30 seconds apart) and adds opt-in opponent replies, with a selected or matching emote and configurable delay. Replies use read-only opponent timer observations, ignore initial history and automatic speech, deduplicate repeated snapshots, and share the natural-emote budget. Our actions retain priority; replies only send during safe opponent turns and expire after 30 seconds. Missing observations are skipped. Native extraction and scheduler behavior have isolated regression coverage, not full live-match validation. Startup/end emotes are configured separately and do not consume this budget.
 
 RC8 adds opt-in automatic in-app updates from this repository's GitHub Releases. Release metadata and SHA-256 checks bind the downloaded full EXE to its workflow manifest; staging and an isolated GUI probe finish before requesting a match-boundary Worker stop. A controller handoff resumes only the original client and preserves manual-stop and schedule-cutoff intent. An older RC8-or-later launcher follows a verified installed update. RC6 and earlier need one manual upgrade to obtain the updater. This is full-package background updating, not delta patching or in-turn code replacement. Update boundary behavior has isolated regression coverage; a new full-game version-to-version live update has not yet been verified. GitHub/TLS and the project's release account are trusted; hash checks are not Authenticode signatures.
 
