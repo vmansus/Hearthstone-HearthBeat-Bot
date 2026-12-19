@@ -62,6 +62,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Desktop runtime build failed.' }
 $taskPayload = Join-Path $taskBuild 'payload'
 & $taskPython tools/package_payload.py --app (Join-Path $taskDesktop 'EmberArk') --components $ComponentsDir --models $ModelsDir --output $taskPayload --version $taskVersion
 if ($LASTEXITCODE -ne 0) { throw 'Clean payload creation failed.' }
+& $taskPython tools/build_update_index.py (Join-Path $taskPayload 'payload.zip') (Join-Path $taskPayload 'payload-info.json') $taskOutput
+if ($LASTEXITCODE -ne 0) { throw 'Incremental update index creation failed.' }
 $env:EMBERARK_PAYLOAD_DIR = $taskPayload
 $env:EMBERARK_RELEASE_NAME = $Name + '-' + $taskVersion
 & $taskPython -m PyInstaller --noconfirm --distpath $taskOutput --workpath (Join-Path $taskBuild 'pyinstaller-onefile') EmberArk.OneFile.spec

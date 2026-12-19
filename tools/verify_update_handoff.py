@@ -15,7 +15,7 @@ from src.owned_processes import WorkerJob
 from src.app_updates import atomic_json, handoff_payload, sha256
 
 
-def verify_update_handoff(root, data, exe, application, version):
+def verify_update_handoff(root, data, exe, application, version, staged=None):
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
         return False
     import psutil
@@ -25,7 +25,7 @@ def verify_update_handoff(root, data, exe, application, version):
     if not launcher.exists():
         try:os.link(exe,launcher)
         except OSError:shutil.copy2(exe,launcher)
-    staged=dict(version=version,application=str(application),launcher=str(launcher),digest=sha256(launcher))
+    staged=staged or dict(version=version,application=str(application),launcher=str(launcher),digest=sha256(launcher))
     marker=data/'old-controller-ready.json';marker.unlink(missing_ok=True)
     complete=data/'updates/handoff-complete.json';complete.unlink(missing_ok=True)
     atomic_json(data/'ui_config.json',dict(daily_schedule_enabled=False,update_check_enabled=False,update_auto_enabled=False))

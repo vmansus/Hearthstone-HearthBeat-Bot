@@ -81,7 +81,9 @@ try:
  if sorted(p.name for p in DOWNLOAD.iterdir())!=[exe.name]:raise RuntimeError('Download test directory contained a sidecar file')
  from verify_update_handoff import verify_update_handoff
  handoff_checked=verify_update_handoff(ROOT,DATA,exe,bootstrap['application'],args.version)
- save(state='passed',version=desktop['version'],title=desktop['title'],single_file_only=True,foreground_unchanged=True,sidebar_scales=[1.0,1.5,2.0],dependencies=checks['checks'],data=str(DATA),application=bootstrap['application'],no_game_started=True,update_handoff_checked=handoff_checked)
+ from verify_incremental_update import verify_incremental_update
+ incremental=verify_incremental_update(ROOT,DATA,exe,bootstrap['application'],args.version,args.exe.parent)
+ save(state='passed',incremental_update_checked=incremental is not None,incremental_transfer=incremental,version=desktop['version'],title=desktop['title'],single_file_only=True,foreground_unchanged=True,sidebar_scales=[1.0,1.5,2.0],dependencies=checks['checks'],data=str(DATA),application=bootstrap['application'],no_game_started=True,update_handoff_checked=handoff_checked)
 except Exception as exc:
  save(state='failed',error=str(exc),traceback=traceback.format_exc())
  raise SystemExit(1)
