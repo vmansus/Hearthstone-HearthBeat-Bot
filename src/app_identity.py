@@ -1,7 +1,7 @@
 """Product identity, separate from adapters and third-party attribution."""
 PRODUCT_NAME = 'HearthBeat Bot'
 PRODUCT_ID = 'EmberArk'
-PRODUCT_VERSION = '0.3.0-rc9'
+PRODUCT_VERSION = '0.3.0-rc10'
 WINDOW_TITLE = 'HearthBeat Bot · Hearthstone Assistant'
 GUI_EXECUTABLE = 'EmberArk.exe'
 WORKER_EXECUTABLE = 'EmberArkWorker.exe'

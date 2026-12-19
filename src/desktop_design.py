@@ -187,7 +187,8 @@ def build_updates_page(app, notebook):
     ttk.Button(actions, text='本局结束后应用', command=app.updates.apply, style='Primary.TButton').pack(side='left')
     note, contents = card(page, '对局不中断')
     note.pack(fill='x', pady=(18, 0))
-    for text in ('下载和验证在后台完成；失败时继续使用当前版本。',
+    for text in ('仅下载变化文件；未变化的运行库和 OCR 模型从本机复用，不重复下载。',
+                 '增量下载或校验失败时自动回退整包；整包也失败则继续使用当前版本。',
                  '应用更新时等待本局结束，旧 Worker 退出后再启动新版；不会强制结束游戏。',
                  '保留本机配置与战绩，只恢复原绑定客户端；手动停止或定时到期后不自动续局。',
                  '更新后窗口可能短暂重建；不移动系统鼠标，不激活游戏窗口。',

@@ -123,6 +123,8 @@ jobs:
           subject-path: |
             release/*.exe
             release/*-source.zip
+            release/update-files.zip
+            release/update-manifest.json
       - name: Publish after uploaded hashes match
         env:
           GH_TOKEN: ${{ github.token }}

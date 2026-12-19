@@ -69,15 +69,24 @@ def updated_launcher(resources, data):
         if not m:raise ValueError('Invalid cached version')
         a,b,c,stage,n=m.groups()
         return (int(a),int(b),int(c),{'alpha':0,'beta':1,'rc':2,None:3}[stage],int(n or 0))
-    try:
-        active=json.loads((data/'updates/active.json').read_text(encoding='utf8'))
-        current=json.loads((resources/'payload-info.json').read_text(encoding='utf8'))['version']
-        version=active['version']
-        if key(version)<=key(current):return None
-        expected=(data/'updates/downloads'/version/('HearthBeat-Bot-'+version+'.exe')).resolve()
-        if Path(active['launcher']).resolve()!=expected or digest(expected)!=active['digest']:return None
-        return expected
-    except (OSError,ValueError,KeyError,TypeError):return None
+    current=json.loads((resources/'payload-info.json').read_text(encoding='utf8'))['version']
+    candidates=[]
+    for pointer in ('active.json','active-files.json'):
+        try:
+            active=json.loads((data/'updates'/pointer).read_text(encoding='utf8'))
+            version=active['version']
+            if key(version)<=key(current):continue
+            if active.get('mode')=='files':
+                from src.update_files import validate_staged_files
+                validate_staged_files(data,active)
+                target=Path(active['application'])/'EmberArk.exe'
+            else:
+                target=(data/'updates/downloads'/version/('HearthBeat-Bot-'+version+'.exe')).resolve()
+                if Path(active['launcher']).resolve()!=target or digest(target)!=active['digest']:continue
+            candidates.append((key(version),target))
+        except (OSError,ValueError,KeyError,TypeError):continue
+    return max(candidates,key=lambda candidate:candidate[0])[1] if candidates else None
+
 
 
 def main(argv):
@@ -88,6 +97,7 @@ def main(argv):
         newer=updated_launcher(resources,data)
         if newer is not None:
             environment=os.environ.copy();environment['PYINSTALLER_RESET_ENVIRONMENT']='1'
+            environment['EMBERARK_DATA_DIR']=str(data);environment['EMBERARK_CONFIG_PATH']=str(data/'ui_config.json')
             subprocess.Popen([str(newer),*argv],cwd=newer.parent,env=environment,creationflags=subprocess.CREATE_NO_WINDOW)
             return 0
     app,info=prepare_application(resources,data)

@@ -61,11 +61,15 @@ class DesktopUpdates:
             if rounded != last[0]:
                 last[0] = rounded
                 self.app.events.put(('update', ('progress', rounded, None)))
-        self._job('prepared', lambda: self.service.prepare(self.release, progress))
+        def phase(message):self.app.events.put(('update',('phase',message,None)))
+        self._job('prepared', lambda: self.service.prepare(self.release, progress, phase))
 
     def event(self, operation, value, error):
+        if operation=='phase':
+            self.status.set(value);self.app._append(value)
+            return
         if operation == 'progress':
-            self.status.set('下载完成，正在展开和自检新版；当前对局继续运行' if value>=100 else '后台下载更新：' + str(value) + '%；当前对局继续运行')
+            self.status.set('文件准备完成，正在自检新版；当前对局继续运行' if value>=100 else '后台准备更新：' + str(value) + '%；当前对局继续运行')
             return
         self.busy = False
         if error:
@@ -84,6 +88,11 @@ class DesktopUpdates:
         elif operation in ('prepared', 'restored'):
             if value is None:return
             self.staged = value
+            transfer=value.get('transfer')
+            if transfer:
+                self.app._append('增量更新：下载 %d 个文件（%.2f MiB），本地复用 %d 个文件（%.2f MiB）。' % (
+                    transfer['downloaded_files'],transfer['downloaded_bytes']/1024**2,
+                    transfer['reused_files'],transfer['reused_bytes']/1024**2))
             self.status.set(value['version'] + ' 已校验并准备完成；可在本局结束后应用')
             if self.auto.get():
                 self.apply()
@@ -171,7 +180,8 @@ def finish_handoff(app, packet):
         import win32gui, win32con
         hwnd = win32gui.GetAncestor(app.root.winfo_id(), 2)
         win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
-    atomic_json(user_data_dir() / 'updates/active.json', packet['staged'])
+    pointer='active-files.json' if packet['staged'].get('mode')=='files' else 'active.json'
+    atomic_json(user_data_dir() / 'updates' / pointer, packet['staged'])
     atomic_json(user_data_dir() / 'updates/handoff-complete.json',
                 dict(version=PRODUCT_VERSION, at=time.time(), pid=os.getpid()))
     app.updates.status.set('已切换到 ' + PRODUCT_VERSION + '；配置和战绩已保留')
