@@ -157,3 +157,4 @@ class NaturalBehavior:
                 except Exception:pass
             self.phase=None;self.next_at=self.clock()+60
             self.next_emote_at=max(self.next_emote_at,self.next_at)
+            self.next_reply_poll=self.next_at

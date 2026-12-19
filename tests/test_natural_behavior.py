@@ -131,6 +131,13 @@ class NaturalBehaviorTests(unittest.TestCase):
   self.behavior.next_at=100;self.reader.reset_mock();self.clock=5
   self.behavior.tick(self.state,self.options);self.reader.snapshot.assert_not_called()
   self.assertFalse(self.behavior.sent_emote)
+ def test_reply_ui_failure_backs_off_instead_of_retrying_every_tick(self):
+  self.options=replace(self.options,natural_reply_enabled=True)
+  self.reader.snapshot.side_effect=RuntimeError('unavailable')
+  self.behavior.safe_tick(self.state,self.options)
+  for now in (.1,.5,1,5,30):
+   self.clock=now;self.behavior.safe_tick(self.state,self.options)
+  self.assertEqual(self.reader.snapshot.call_count,1)
  def test_disabling_cleans_up_owned_menu_once(self):
   self.open_emote();self.behavior.tick(self.state,MatchOptions())
   self.inputs.click.assert_called_with(5,(500,200),'right')
