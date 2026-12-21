@@ -8,7 +8,10 @@ SOURCE=r'''
 const mono=Process.getModuleByName('mono-2.0-bdwgc.dll');
 const api=(n,r,a)=>new NativeFunction(mono.getExportByName(n),r,a);
 const domain=api('mono_get_root_domain','pointer',[])();
+if(domain.isNull())throw new Error('mono_domain_unavailable');
 const thread=api('mono_thread_attach','pointer',['pointer'])(domain);
+if(thread.isNull())throw new Error('mono_thread_unavailable');
+try{
 function readCachedRanks(){
 try {
  let image;
@@ -90,18 +93,10 @@ try {
  send({ranks:result});
 }catch(error){send({error:String(error)});}
 }
-let rankImage;
-const rankVisit=new NativeCallback(a=>{const i=api('mono_assembly_get_image','pointer',['pointer'])(a);if(api('mono_image_get_name','pointer',['pointer'])(i).readUtf8String()==='Assembly-CSharp')rankImage=i;},'void',['pointer','pointer']);
-api('mono_assembly_foreach','void',['pointer','pointer'])(rankVisit,ptr(0));
-if(!rankImage)throw new Error('rank_assembly_unavailable');
-const scene=api('mono_class_from_name','pointer',['pointer','pointer','pointer'])(rankImage,Memory.allocUtf8String(''),Memory.allocUtf8String('SceneMgr'));
-const update=api('mono_class_get_method_from_name','pointer',['pointer','pointer','int'])(scene,Memory.allocUtf8String('Update'),0);
-if(update.isNull())throw new Error('rank_main_thread_unavailable');
-const code=api('mono_compile_method','pointer',['pointer'])(update);
 let rankPending=true;
-Interceptor.attach(code,{onLeave(){if(!rankPending)return;rankPending=false;readCachedRanks();}});
-api('mono_thread_detach','void',['pointer'])(thread);
-setTimeout(()=>{if(rankPending){rankPending=false;send({error:'rank_main_thread_timeout'});}},2000);
+installMainThreadCallback(()=>{if(!rankPending)return;rankPending=false;readCachedRanks();});
+setTimeout(()=>{if(rankPending){rankPending=false;send({error:'rank_main_thread_timeout:'+JSON.stringify(mainThreadStatus())});}},2000);
+}finally{api('mono_thread_detach','void',['pointer'])(thread);}
 '''
 
 
@@ -113,7 +108,8 @@ def read_ranks(pid,executable):
     ready=Event();messages=[]
     session=frida.attach(pid)
     try:
-        script=session.create_script(SOURCE)
+        from src.main_thread_bridge import bind_main_thread_source
+        script=session.create_script(bind_main_thread_source(SOURCE,pid))
         def receive(message,data):
             messages.append(message);ready.set()
         script.on('message',receive);script.load()

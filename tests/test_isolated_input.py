@@ -39,6 +39,14 @@ class IsolatedInputTests(unittest.TestCase):
   script.exports_sync.snapshot.assert_called_once()
   session.detach.assert_called_once();self.assertIsNone(self.bridge.script)
 
+ def test_expired_request_does_not_replay_or_reinstall_transport(self):
+  self.bridge._request=IsolatedClientInput._request.__get__(self.bridge)
+  session=self.bridge.session=Mock();script=self.bridge.script=Mock()
+  script.exports_sync.snapshot.side_effect=RuntimeError('ui_main_thread_timeout')
+  with self.assertRaisesRegex(RuntimeError,'ui_main_thread_timeout'):self.bridge._request('down|1000|600|200|300|0')
+  script.exports_sync.snapshot.assert_called_once();session.detach.assert_not_called()
+  self.assertIs(self.bridge.script,script)
+
  def test_disabled_natural_timing_keeps_original_exact_input_and_hold(self):
   with patch('src.isolated_input.time.sleep') as sleep,patch('src.isolated_input.random.uniform') as rng:
    self.bridge.click(10,(200,300),'left')

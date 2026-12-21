@@ -1,6 +1,8 @@
 # Experimental support status
 
-Source preparation version: 0.3.0-rc9. Experimental prerelease; not a stable release.
+RC13 removes JIT-compiled `Update` subscriptions from UI, session, rank and isolated-input transport. It uses Mono's native invocation boundary, restricted to the owning thread of the bound Unity window. Bootstrap thread attachment is released in a finally block, including missing-assembly failures. Expired requests are removed rather than executed late; timeouts retain their transport, while disconnected sessions are discarded without replaying the request. A previously failing replacement client returned `HUB` with this transport, followed by 20 successful startup reads, a read-only UI snapshot and rank reads. No gameplay input was sent. The prior crash stack involved Mono managed-stack walking; the JIT subscriptions are a plausible contributor, not a proven root cause. This release removes that risk and verifies state recovery, but does not establish crash-free gameplay or full-match input compatibility. JavaScript queue/affinity/expiry/reentrancy checks execute under Node in hosted CI; local test runs without Node skip those checks.
+
+Source preparation version: 0.3.0-rc13. Experimental prerelease; not a stable release.
 
 RC9 makes natural emote limits/intervals configurable (default five sends per game, at least 30 seconds apart) and adds opt-in opponent replies, with a selected or matching emote and configurable delay. Replies use read-only opponent timer observations, ignore initial history and automatic speech, deduplicate repeated snapshots, and share the natural-emote budget. Our actions retain priority; replies only send during safe opponent turns and expire after 30 seconds. Missing observations are skipped. Native extraction and scheduler behavior have isolated regression coverage, not full live-match validation. Startup/end emotes are configured separately and do not consume this budget.
 
