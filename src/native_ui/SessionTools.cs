@@ -296,8 +296,9 @@ namespace EmberArk.UiRead {
             }
             var list=Get(model,"RewardList");
             // Unknown schemas and ChooseOne rewards require explicit handling.
-            if(list==null||!(Get(list,"ChooseOne") is bool choose)||choose)return true;
-            if(reward.GetType().GetMethod("Hide",F,null,new[]{typeof(bool)},null)==null)return true;
+            if(list==null||!(Get(list,"ChooseOne") is bool choose)){result["reward_wait_reason"]="reward_schema_unavailable";return true;}
+            if(choose){result["reward_wait_reason"]="manual_reward_choice_required";return true;}
+            if(reward.GetType().GetMethod("Hide",F,null,new[]{typeof(bool)},null)==null){result["reward_wait_reason"]="reward_close_handler_unavailable";return true;}
             result["ready"]=true;
             if(ReferenceEquals(lastRewardSubmission,reward)&&DateTime.UtcNow<nextRewardSubmission){
                 result["reward_wait_reason"]="awaiting_reward_close";return true;

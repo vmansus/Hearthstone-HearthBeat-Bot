@@ -167,10 +167,13 @@ def wait_for_client_ready(client, reader, timeout=120, interval=.5,cancelled=lam
             report('waiting_scene')
             if (info.get('scene')=='LOGIN' and on_login is not None and login_attempts<2
                     and time.monotonic()>=next_login_attempt):
-                # An unrecognised popup must not retry on every poll forever.
-                login_attempts+=1;next_login_attempt=time.monotonic()+2
-                try:on_login()
+                # A popup may appear late: a read-only "not visible" result
+                # must not consume its input budget. Rate-limit every probe.
+                next_login_attempt=time.monotonic()+2
+                try:
+                    if on_login():login_attempts+=1
                 except Exception as error:
+                    login_attempts+=1
                     last_error=type(error).__name__+':'+str(error)
                     report('login_error',error=last_error,traceback=traceback.format_exc())
         except ValueError as error:

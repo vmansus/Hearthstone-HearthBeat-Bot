@@ -55,6 +55,14 @@ class StartupReadinessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'断线'):wait_for_client_ready(client,reader,on_status=events.append)
         self.assertFalse(any(e['phase']=='ready' for e in events))
 
+    def test_popup_appearing_late_retains_its_confirmation_budget(self):
+        now=[0.];reader=Mock();login=Mock(side_effect=[False,False,True])
+        reader.execute.side_effect=lambda:dict(scene='LOGIN' if login.call_count<3 else 'HUB')
+        with patch('src.scheduled_client.time.monotonic',side_effect=lambda:now[0]), \
+                patch('src.scheduled_client.time.sleep',side_effect=lambda seconds:now.__setitem__(0,now[0]+seconds)):
+            self.assertTrue(wait_for_client_ready(NS(is_alive=lambda:True),reader,timeout=8,on_login=login))
+        self.assertEqual(login.call_count,3)
+
     def test_local_diagnostic_preserves_traceback_and_throttles_identical_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             now=[0.];events=[];record=StartupDiagnostics(directory,44,7,events.append,clock=lambda:now[0])
