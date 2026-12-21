@@ -14,7 +14,7 @@ def payload(data,version='0.3.0-rc12'):
     content={'EmberArk/EmberArk.exe':b'GUI '+version.encode(),'EmberArk/EmberArkWorker.exe':b'worker',
         'EmberArk/cards.json':b'{}','EmberArk/entry/'+ENTRY_NAME:b'stable-entry','EmberArk/_internal/library.dll':b'library'}
     key=hashlib.sha256(version.encode()).hexdigest()
-    app=Path(data)/'packages'/(version+'-'+key[:12])/'EmberArk'
+    app=Path(data).resolve()/'packages'/(version+'-'+key[:12])/'EmberArk'
     files={}
     for name,value in content.items():
         path=app/Path(*name.split('/')[1:]);path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(value)
@@ -27,7 +27,7 @@ def payload(data,version='0.3.0-rc12'):
 class StableEntryTests(unittest.TestCase):
     def test_entry_survives_download_deletion_and_uses_newer_registered_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
-            data=Path(directory);download=data/'download.exe';download.write_bytes(b'installer')
+            data=Path(directory).resolve();download=data/'download.exe';download.write_bytes(b'installer')
             old,_,_=payload(data)
             with patch('src.stable_entry.install_shortcuts',return_value=['desktop','programs']):
                 entry=ensure_entry(old,data)
@@ -40,7 +40,7 @@ class StableEntryTests(unittest.TestCase):
 
     def test_staging_does_not_activate_and_old_manual_install_never_downgrades(self):
         with tempfile.TemporaryDirectory() as directory:
-            data=Path(directory);old,_,raw=payload(data)
+            data=Path(directory).resolve();old,_,raw=payload(data)
             new,_,future=payload(data,'0.3.0-rc13')
             register_payload(data,old,raw)
             self.assertEqual(select_runtime(data)['application'],str(new))
@@ -58,7 +58,7 @@ class StableEntryTests(unittest.TestCase):
 
     def test_locked_entry_keeps_previous_launcher_and_never_stops_processes(self):
         with tempfile.TemporaryDirectory() as directory:
-            data=Path(directory);app,_,_=payload(data);target=data/ENTRY_NAME;target.write_bytes(b'previous')
+            data=Path(directory).resolve();app,_,_=payload(data);target=data/ENTRY_NAME;target.write_bytes(b'previous')
             original=__import__('os').replace
             def locked(source,destination):
                 if Path(destination)==target:raise PermissionError('entry in use')
@@ -71,7 +71,7 @@ class StableEntryTests(unittest.TestCase):
 
     def test_custom_data_directory_is_remembered_by_fixed_entry(self):
         with tempfile.TemporaryDirectory() as directory:
-            data=Path(directory);app,_,_=payload(data)
+            data=Path(directory).resolve();app,_,_=payload(data)
             with patch('src.stable_entry.install_shortcuts',return_value=[]):ensure_entry(app,data)
             with patch.dict('os.environ',{'EMBERARK_DATA_DIR':''}):
                 self.assertEqual(data_directory(data/ENTRY_NAME),data.resolve())
@@ -79,7 +79,7 @@ class StableEntryTests(unittest.TestCase):
     def test_existing_controller_receives_show_request_without_any_process_launch(self):
         import stable_launcher
         with tempfile.TemporaryDirectory() as directory:
-            data=Path(directory);atomic_json(data/'desktop-instance.json',dict(pid=44,created=123.))
+            data=Path(directory).resolve();atomic_json(data/'desktop-instance.json',dict(pid=44,created=123.))
             process=NS(create_time=lambda:123.,name=lambda:'EmberArk.exe')
             with patch('psutil.Process',return_value=process),patch('stable_launcher.data_directory',return_value=data), \
                     patch('stable_launcher.select_runtime') as select,patch('stable_launcher.subprocess.Popen') as spawn:
@@ -89,7 +89,7 @@ class StableEntryTests(unittest.TestCase):
 
     def test_reused_pid_does_not_receive_window_request(self):
         with tempfile.TemporaryDirectory() as directory:
-            data=Path(directory);atomic_json(data/'desktop-instance.json',dict(pid=44,created=123.))
+            data=Path(directory).resolve();atomic_json(data/'desktop-instance.json',dict(pid=44,created=123.))
             with patch('psutil.Process',return_value=NS(create_time=lambda:124.,name=lambda:'EmberArk.exe')):
                 self.assertFalse(request_existing(data))
             self.assertFalse((data/'desktop-show-request.json').exists())
@@ -97,7 +97,7 @@ class StableEntryTests(unittest.TestCase):
     def test_shortcuts_point_to_stable_path_and_backup_previous_targets(self):
         from src.stable_entry import install_shortcuts
         with tempfile.TemporaryDirectory() as directory:
-            data=Path(directory);desktop=data/'desktop';programs=data/'programs'
+            data=Path(directory).resolve();desktop=data/'desktop';programs=data/'programs'
             desktop.mkdir();old=desktop/'HearthBeat Bot.lnk';old.write_bytes(b'old-shortcut')
             links={}
             class Shell:
