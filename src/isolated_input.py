@@ -26,11 +26,11 @@ class IsolatedClientInput:
             if not self.client.is_alive():raise WindowUnavailable('虚拟输入客户端已退出')
             if self.script is None:
                 if not self.dll_path.is_file():raise WindowUnavailable('虚拟输入组件缺失')
-                source=SOURCE.replace("utf('InputManager')","utf('SceneMgr')").replace("utf('ReadOnlySnapshot')","utf('SessionTools')").replace("utf('Take'),0","utf('Push'),1")
+                source=SOURCE.replace("utf('ReadOnlySnapshot')","utf('SessionTools')").replace("utf('Take'),0","utf('Push'),1")
                 source=source.replace('const value=invoke(take,ptr(0),ptr(0),exception);',"const arg=api('mono_string_new','pointer',['pointer','pointer'])(domain,utf(request.command));const args=Memory.alloc(Process.pointerSize);args.writePointer(arg);const value=invoke(take,ptr(0),args,exception);")
                 source=source.replace('rpc.exports={snapshot(){','rpc.exports={snapshot(command){').replace('const request={resolve,reject};pending=request;','const request={resolve,reject,command};pending=request;')
                 self.session=frida.attach(self.client.pid)
-                try:self.script=load_main_thread_script(self.session,source.replace('DLL_PATH',json.dumps(str(self.dll_path))))
+                try:self.script=load_main_thread_script(self.session,source.replace('DLL_PATH',json.dumps(str(self.dll_path))),self.client.pid)
                 except Exception:
                     session,self.session=self.session,None;self.script=None
                     if session is not None:session.detach()

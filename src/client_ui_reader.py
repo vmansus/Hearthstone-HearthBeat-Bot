@@ -18,15 +18,12 @@ const imageName=api('mono_image_get_name','pointer',['pointer']);
 const visit=new NativeCallback(a=>{const i=getImage(a);if(imageName(i).readUtf8String()==='Assembly-CSharp')image=i;},'void',['pointer','pointer']);
 api('mono_assembly_foreach','void',['pointer','pointer'])(visit,ptr(0));
 if(!image)throw new Error('game_assembly_missing');
-const update=method(find(image,utf(''),utf('InputManager')),utf('Update'),0);
-if(update.isNull())throw new Error('main_thread_update_missing');
-const code=api('mono_compile_method','pointer',['pointer'])(update);
 const load=api('mono_domain_assembly_open','pointer',['pointer','pointer']);
 const invoke=api('mono_runtime_invoke','pointer',['pointer','pointer','pointer','pointer']);
 const toUtf8=api('mono_string_to_utf8','pointer',['pointer']);
 const free=api('mono_free','void',['pointer']);
 let take=null,collection=null,pending=null,busy=false;
-Interceptor.attach(code,{onLeave(){
+installMainThreadCallback(()=>{
  if(!pending||busy)return;
  const request=pending;pending=null;busy=true;
  try{
@@ -61,16 +58,16 @@ Interceptor.attach(code,{onLeave(){
   request.resolve(result);
  }catch(error){request.reject(new Error(String(error)));}
  finally{busy=false;}
-}});
+});
 api('mono_thread_detach','void',['pointer'])(attached);
 rpc.exports={snapshot(){return new Promise((resolve,reject)=>{
  if(pending){reject(new Error('ui_snapshot_busy'));return;}
  const request={resolve,reject};pending=request;
- setTimeout(()=>{if(pending===request){pending=null;reject(new Error('ui_main_thread_timeout'));}},1500);
+ setTimeout(()=>{if(pending===request){pending=null;reject(new Error('ui_main_thread_timeout:'+JSON.stringify(mainThreadStatus())));}},1500);
 });},collectioncounts(ids){return new Promise((resolve,reject)=>{
  if(pending){reject(new Error('ui_snapshot_busy'));return;}
  const task={resolve,reject,kind:'collection',ids};pending=task;
- setTimeout(()=>{if(pending===task){pending=null;reject(new Error('ui_main_thread_timeout'));}},1500);
+ setTimeout(()=>{if(pending===task){pending=null;reject(new Error('ui_main_thread_timeout:'+JSON.stringify(mainThreadStatus())));}},1500);
 });}};
 '''
 
@@ -79,25 +76,21 @@ class ClientUiUnavailable(RuntimeError):
     pass
 
 
-def load_main_thread_script(session, source):
-    """Fall back only before any RPC/input when the update hook cannot load."""
-    candidates=[source]
-    if "utf('SceneMgr')" in source:
-        candidates.append(source.replace("utf('SceneMgr')","utf('OverlayUI')"))
-    errors=[]
-    for candidate in candidates:
-        script=session.create_script(candidate)
-        messages=[]
-        script.on('message',lambda message,data:messages.append(message))
-        try:
-            script.load()
-            if 'snapshot' in script.list_exports_sync():return script
+def load_main_thread_script(session, source, pid):
+    """Load exactly one native subscription; never rotate managed Update hooks."""
+    from src.main_thread_bridge import bind_main_thread_source
+    script=session.create_script(bind_main_thread_source(source,pid))
+    messages=[]
+    script.on('message',lambda message,data:messages.append(message))
+    try:
+        script.load()
+        if 'snapshot' not in script.list_exports_sync():
             raise ClientUiUnavailable('subscription_init:'+str(messages))
-        except Exception as error:
-            errors.append(str(error))
-            try:script.unload()
-            except Exception:pass
-    raise ClientUiUnavailable('main_thread_subscription_failed: '+'; '.join(errors))
+        return script
+    except Exception:
+        try:script.unload()
+        except Exception:pass
+        raise
 
 
 class ClientUiReader:
@@ -118,15 +111,15 @@ class ClientUiReader:
                 if not self.dll_path.is_file():raise ClientUiUnavailable('ui_reader_dll_missing')
                 self.session=frida.attach(self.pid)
                 try:
-                    self.script=self.session.create_script(SOURCE.replace('DLL_PATH',json.dumps(str(self.dll_path))))
-                    self.script.load()
+                    self.script=load_main_thread_script(self.session,SOURCE.replace('DLL_PATH',json.dumps(str(self.dll_path))),self.pid)
                 except Exception:
                     self.close();raise
             began=time.monotonic()
             try:
                 value=self.script.exports_sync.snapshot()
             except Exception as exc:
-                self.close()
+                self.cached=None;self.cached_at=0
+                if 'ui_main_thread_timeout' not in str(exc):self.close()
                 raise ClientUiUnavailable('ui_transport:'+str(exc)) from exc
             if value.get('error'):
                 self.last_error=value

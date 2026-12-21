@@ -11,7 +11,7 @@ class ClientSessionTools:
         self.pid=int(pid);self.executable=Path(executable).resolve();self.dll_path=Path(dll_path).resolve()
         self.operation=operation;self.argument=argument;self.session=None;self.script=None
         self.lock=threading.Lock()
-        self.startup_update_hook='SceneMgr'
+        self.startup_update_hook='mono_runtime_invoke'
         self.last_result=None
 
     def execute(self):
@@ -19,23 +19,23 @@ class ClientSessionTools:
         with self.lock:
             if Path(psutil.Process(self.pid).exe()).resolve()!=self.executable:raise ValueError('Session client binding mismatch')
             if self.script is None:
-                update_type=self.startup_update_hook if self.operation=='startup_state' else 'OverlayUI' if self.operation in ('concede_menu_step','continue_end_game','result_dialog_status') else 'SceneMgr'
-                source=SOURCE.replace("utf('InputManager')",f"utf('{update_type}')").replace("utf('ReadOnlySnapshot')","utf('SessionTools')")
+                source=SOURCE.replace("utf('ReadOnlySnapshot')","utf('SessionTools')")
                 name={'startup_state':'StartupState','concede_menu_step':'ConcedeMenuStep','result_dialog_status':'ResultDialogStatus','open_minion_abilities':'OpenMinionAbilities','enter_constructed':'EnterConstructed','bacon_test_state':'BaconTestState','concede_bacon_test':'ConcedeBaconTest','ensure_bacon_solo':'EnsureBaconSolo','start_bacon_solo':'StartBaconSolo','startup_screen':'StartupScreen','refresh_test_deck_picker':'RefreshTestDeckPicker','ensure_casual':'EnsureCasual','collection_counts':'CollectionCounts','game_info':'GameInfo','start_casual':'StartCasual','continue_end_game':'ContinueEndGame','create_test_deck':'CreateTestDeck','replace_test_deck':'ReplaceTestDeck','deck_picker':'DeckPicker','ensure_wild_ranked':'EnsureWildRanked','ensure_standard_ranked':'EnsureStandardRanked','start_wild_ranked':'StartWildRanked','start_standard_ranked':'StartStandardRanked'}[self.operation]
                 source=source.replace("utf('Take'),0",f"utf('{name}'),{0 if self.argument is None else 1}")
                 if self.argument is not None:
                     source=source.replace("const value=invoke(take,ptr(0),ptr(0),exception);",
                         "const arg=api('mono_string_new','pointer',['pointer','pointer'])(domain,utf("+json.dumps(self.argument)+"));const args=Memory.alloc(Process.pointerSize);args.writePointer(arg);const value=invoke(take,ptr(0),args,exception);")
                 self.session=frida.attach(self.pid)
-                try:self.script=load_main_thread_script(self.session,source.replace('DLL_PATH',json.dumps(str(self.dll_path))))
+                try:self.script=load_main_thread_script(self.session,source.replace('DLL_PATH',json.dumps(str(self.dll_path))),self.pid)
                 except Exception:
                     self.close();raise
             try:result=self.script.exports_sync.snapshot()
             except Exception as error:
-                self.close()
-                if self.operation=='startup_state' and 'ui_main_thread_timeout' in str(error):
-                    hooks=('SceneMgr','OverlayUI','InputManager')
-                    self.startup_update_hook=hooks[min(2,hooks.index(self.startup_update_hook)+1)]
+                # A timed-out request has been removed from the JS queue.
+                # Keep its healthy transport: login/loading may simply not
+                # have reached a native invocation yet. Other RPC failures
+                # discard the session and are retried only by the caller.
+                if 'ui_main_thread_timeout' not in str(error):self.close()
                 raise
             if result.get('game_pid')!=self.pid:raise RuntimeError('Session response client mismatch')
             if result.get('error'):raise RuntimeError(result['error'])

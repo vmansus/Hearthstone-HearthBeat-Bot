@@ -102,13 +102,17 @@ class StartupReadinessTests(unittest.TestCase):
             self.assertNotIn('traceback',events[0]);self.assertEqual(rows[-1]['generation'],7)
             self.assertNotEqual(startup_message(events[0]),startup_message(events[-1]))
 
-    def test_read_only_startup_timeout_rebuilds_on_other_main_thread_hook(self):
+    def test_read_only_startup_timeout_keeps_one_subscription_until_explicit_close(self):
         from src.client_session_tools import ClientSessionTools
-        for operation,expected in (('startup_state','OverlayUI'),('game_info','SceneMgr')):
+        for operation in ('startup_state','game_info'):
             reader=ClientSessionTools(44,'game.exe','component.dll',operation)
-            session=reader.session=Mock();reader.script=Mock()
-            reader.script.exports_sync.snapshot.side_effect=RuntimeError('ui_main_thread_timeout')
+            session=reader.session=Mock();script=reader.script=Mock()
+            script.exports_sync.snapshot.side_effect=[RuntimeError('ui_main_thread_timeout')]*3+[
+                dict(game_pid=44,operation=operation,scene='HUB')]
             with patch('psutil.Process',return_value=NS(exe=lambda:str(reader.executable))):
-                with self.assertRaisesRegex(RuntimeError,'ui_main_thread_timeout'):reader.execute()
-            self.assertEqual(reader.startup_update_hook,expected);self.assertIsNone(reader.script)
-            session.detach.assert_called_once()
+                for _ in range(3):
+                    with self.assertRaisesRegex(RuntimeError,'ui_main_thread_timeout'):reader.execute()
+                self.assertEqual(reader.execute()['scene'],'HUB')
+            self.assertEqual(reader.startup_update_hook,'mono_runtime_invoke')
+            self.assertIs(reader.script,script);session.detach.assert_not_called()
+            reader.close();session.detach.assert_called_once()
