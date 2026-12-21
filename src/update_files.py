@@ -159,7 +159,7 @@ def assemble(data,index,index_digest,current_application,range_reader,progress=l
             shutil.rmtree(temporary)
 
 
-def validate_staged_files(data,staged):
+def validate_staged_files(data,staged,verify_files=True):
     data=Path(data).resolve();version=staged.get('version','');value=staged.get('digest','')
     if not VERSION.fullmatch(version) or not HEX.fullmatch(value):raise ValueError('Invalid file update identity')
     manifest=data/'updates/downloads'/version/'update-manifest.json'
@@ -172,5 +172,5 @@ def validate_staged_files(data,staged):
     root=data/'packages'/(version+'-delta-'+value[:12])
     if index['version']!=version or Path(staged['application']).resolve()!=root/'EmberArk':
         raise ValueError('File update application identity mismatch')
-    verify_tree(root,index)
+    if verify_files:verify_tree(root,index)
     return staged

@@ -185,6 +185,12 @@ def build_updates_page(app, notebook):
     ttk.Button(actions, text='检查更新', command=app.updates.check).pack(side='left')
     ttk.Button(actions, text='后台下载新版', command=app.updates.download).pack(side='left', padx=8)
     ttk.Button(actions, text='本局结束后应用', command=app.updates.apply, style='Primary.TButton').pack(side='left')
+    entry,entry_body=card(page,'固定启动入口')
+    entry.pack(fill='x',pady=(18,0))
+    from src.app_paths import user_data_dir
+    ttk.Label(entry_body,text=str(user_data_dir()/'HearthBeat-Bot.exe'),style='CardMuted.TLabel',wraplength=650).pack(anchor='w')
+    ttk.Label(entry_body,text='桌面与开始菜单使用同一个入口，更新后无需更换快捷方式；不必打开版本缓存目录。',style='CardMuted.TLabel',wraplength=650).pack(anchor='w',pady=8)
+    ttk.Button(entry_body,text='修复启动入口',command=app.updates.repair_entry).pack(anchor='w')
     note, contents = card(page, '对局不中断')
     note.pack(fill='x', pady=(18, 0))
     for text in ('仅下载变化文件；未变化的运行库和 OCR 模型从本机复用，不重复下载。',

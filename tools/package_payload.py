@@ -41,6 +41,7 @@ def package(app,native,models,output,version):
     for path in (app/'_internal').rglob('*'):
         if path.is_file() and '__pycache__' not in path.parts and path.suffix.lower() not in ('.pyc','.pyo','.pdb'):
             add(path,'EmberArk/'+path.relative_to(app).as_posix())
+    add(app/'entry/HearthBeat-Bot.exe','EmberArk/entry/HearthBeat-Bot.exe')
     for name in COMPONENTS:add(native/name,'EmberArk/ui/'+name)
     for name in ('cards.json','LICENSE','THIRD_PARTY_NOTICES.md'):add(ROOT/name,'EmberArk/'+name)
     for name in ('hearthbeat.svg','hearthbeat.ico','hearthbeat.png'):

@@ -240,6 +240,7 @@ def _self_check() -> int:
 
 class DesktopApp:
     def __init__(self, *, preview=False, background=False, ui_scale=None):
+        self.preview=preview
         import tkinter as tk
         from tkinter import filedialog, messagebox, ttk
 
