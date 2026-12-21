@@ -7,19 +7,21 @@ from src.client_ui_reader import SOURCE,load_main_thread_script
 
 class ClientSessionTools:
     def __init__(self,pid,executable,dll_path,operation='ensure_casual',argument=None):
-        if operation not in ('concede_menu_step','result_dialog_status','open_minion_abilities','enter_constructed','bacon_test_state','concede_bacon_test','ensure_bacon_solo','start_bacon_solo','startup_screen','refresh_test_deck_picker','ensure_casual','collection_counts','game_info','start_casual','continue_end_game','create_test_deck','replace_test_deck','deck_picker','ensure_wild_ranked','ensure_standard_ranked','start_wild_ranked','start_standard_ranked'):raise ValueError('Unknown session operation')
+        if operation not in ('startup_state','concede_menu_step','result_dialog_status','open_minion_abilities','enter_constructed','bacon_test_state','concede_bacon_test','ensure_bacon_solo','start_bacon_solo','startup_screen','refresh_test_deck_picker','ensure_casual','collection_counts','game_info','start_casual','continue_end_game','create_test_deck','replace_test_deck','deck_picker','ensure_wild_ranked','ensure_standard_ranked','start_wild_ranked','start_standard_ranked'):raise ValueError('Unknown session operation')
         self.pid=int(pid);self.executable=Path(executable).resolve();self.dll_path=Path(dll_path).resolve()
         self.operation=operation;self.argument=argument;self.session=None;self.script=None
         self.lock=threading.Lock()
+        self.startup_update_hook='SceneMgr'
+        self.last_result=None
 
     def execute(self):
         import psutil,frida
         with self.lock:
             if Path(psutil.Process(self.pid).exe()).resolve()!=self.executable:raise ValueError('Session client binding mismatch')
             if self.script is None:
-                update_type='OverlayUI' if self.operation in ('concede_menu_step','continue_end_game','result_dialog_status') else 'SceneMgr'
+                update_type=self.startup_update_hook if self.operation=='startup_state' else 'OverlayUI' if self.operation in ('concede_menu_step','continue_end_game','result_dialog_status') else 'SceneMgr'
                 source=SOURCE.replace("utf('InputManager')",f"utf('{update_type}')").replace("utf('ReadOnlySnapshot')","utf('SessionTools')")
-                name={'concede_menu_step':'ConcedeMenuStep','result_dialog_status':'ResultDialogStatus','open_minion_abilities':'OpenMinionAbilities','enter_constructed':'EnterConstructed','bacon_test_state':'BaconTestState','concede_bacon_test':'ConcedeBaconTest','ensure_bacon_solo':'EnsureBaconSolo','start_bacon_solo':'StartBaconSolo','startup_screen':'StartupScreen','refresh_test_deck_picker':'RefreshTestDeckPicker','ensure_casual':'EnsureCasual','collection_counts':'CollectionCounts','game_info':'GameInfo','start_casual':'StartCasual','continue_end_game':'ContinueEndGame','create_test_deck':'CreateTestDeck','replace_test_deck':'ReplaceTestDeck','deck_picker':'DeckPicker','ensure_wild_ranked':'EnsureWildRanked','ensure_standard_ranked':'EnsureStandardRanked','start_wild_ranked':'StartWildRanked','start_standard_ranked':'StartStandardRanked'}[self.operation]
+                name={'startup_state':'StartupState','concede_menu_step':'ConcedeMenuStep','result_dialog_status':'ResultDialogStatus','open_minion_abilities':'OpenMinionAbilities','enter_constructed':'EnterConstructed','bacon_test_state':'BaconTestState','concede_bacon_test':'ConcedeBaconTest','ensure_bacon_solo':'EnsureBaconSolo','start_bacon_solo':'StartBaconSolo','startup_screen':'StartupScreen','refresh_test_deck_picker':'RefreshTestDeckPicker','ensure_casual':'EnsureCasual','collection_counts':'CollectionCounts','game_info':'GameInfo','start_casual':'StartCasual','continue_end_game':'ContinueEndGame','create_test_deck':'CreateTestDeck','replace_test_deck':'ReplaceTestDeck','deck_picker':'DeckPicker','ensure_wild_ranked':'EnsureWildRanked','ensure_standard_ranked':'EnsureStandardRanked','start_wild_ranked':'StartWildRanked','start_standard_ranked':'StartStandardRanked'}[self.operation]
                 source=source.replace("utf('Take'),0",f"utf('{name}'),{0 if self.argument is None else 1}")
                 if self.argument is not None:
                     source=source.replace("const value=invoke(take,ptr(0),ptr(0),exception);",
@@ -29,12 +31,16 @@ class ClientSessionTools:
                 except Exception:
                     self.close();raise
             try:result=self.script.exports_sync.snapshot()
-            except Exception:
+            except Exception as error:
                 self.close()
+                if self.operation=='startup_state' and 'ui_main_thread_timeout' in str(error):
+                    hooks=('SceneMgr','OverlayUI','InputManager')
+                    self.startup_update_hook=hooks[min(2,hooks.index(self.startup_update_hook)+1)]
                 raise
             if result.get('game_pid')!=self.pid:raise RuntimeError('Session response client mismatch')
             if result.get('error'):raise RuntimeError(result['error'])
             if result.get('operation')!=self.operation:raise RuntimeError('Session response operation mismatch')
+            self.last_result=result
             return result
 
     def close(self):
@@ -54,7 +60,7 @@ def bound_game_info():
     if not client.is_alive():raise RuntimeError('Bound client changed')
     if _bound_info_reader is None or _bound_info_reader.pid!=client.pid:
         _bound_info_reader=ClientSessionTools(client.pid,client.executable,
-            data_root()/'ui/EmberArk.SessionTools.v32.dll','game_info')
+            data_root()/'ui/EmberArk.SessionTools.v33.dll','game_info')
     result=_bound_info_reader.execute()
     if not isinstance(result.get('finding_game'),bool):raise RuntimeError('Matching state unavailable')
     return result
@@ -72,7 +78,7 @@ def continue_bound_result():
     if not client.is_alive():raise RuntimeError('Bound client changed')
     if _bound_result_reader is None or _bound_result_reader.pid!=client.pid:
         _bound_result_reader=ClientSessionTools(client.pid,client.executable,
-            data_root()/'ui/EmberArk.SessionTools.v32.dll','continue_end_game')
+            data_root()/'ui/EmberArk.SessionTools.v33.dll','continue_end_game')
     result=_bound_result_reader.execute()
     import time
     from src.result_progress import ResultProgress
@@ -122,7 +128,7 @@ def enter_constructed_lobby():
     client=get_bound_client()
     if client is None:raise RuntimeError('未绑定炉石客户端')
     if _bound_lobby_reader is None or _bound_lobby_reader.pid!=client.pid:
-        _bound_lobby_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v32.dll','enter_constructed')
+        _bound_lobby_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v33.dll','enter_constructed')
     return _bound_lobby_reader.execute()
 
 
@@ -139,7 +145,7 @@ def open_bound_minion_abilities(source,option_id,skill_card_id):
             or _bound_skill_reader.argument!=argument):
         if _bound_skill_reader is not None:_bound_skill_reader.close()
         _bound_skill_reader=ClientSessionTools(client.pid,client.executable,
-            data_root()/'ui/EmberArk.SessionTools.v32.dll','open_minion_abilities',argument)
+            data_root()/'ui/EmberArk.SessionTools.v33.dll','open_minion_abilities',argument)
     return _bound_skill_reader.execute()
 
 
@@ -154,9 +160,9 @@ def bound_concede_step(command):
     client=get_bound_client()
     if client is None or not client.is_alive():raise RuntimeError('投降客户端绑定已失效')
     if command not in ('status','prepare','submit','existing_only','dismiss'):raise ValueError('Invalid concede command')
-    if (_bound_concede_reader is None or _bound_concede_reader.pid!=client.pid or _bound_concede_reader.argument!=command or _bound_concede_reader.dll_path.name!='EmberArk.SessionTools.v32.dll'):
+    if (_bound_concede_reader is None or _bound_concede_reader.pid!=client.pid or _bound_concede_reader.argument!=command or _bound_concede_reader.dll_path.name!='EmberArk.SessionTools.v33.dll'):
         if _bound_concede_reader is not None:_bound_concede_reader.close()
-        _bound_concede_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v32.dll','concede_menu_step',command)
+        _bound_concede_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v33.dll','concede_menu_step',command)
     result=_bound_concede_reader.execute()
     try:
         packet=dict(at=time.time(),command=command,**result)

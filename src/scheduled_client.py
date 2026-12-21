@@ -3,6 +3,7 @@
 from pathlib import Path
 import subprocess
 import time
+import traceback
 
 import psutil
 
@@ -142,21 +143,46 @@ def wait_for_client(executable, timeout=120, interval=1, cancelled=lambda: False
     return None
 
 
-def wait_for_client_ready(client, reader, timeout=120, interval=.5,cancelled=lambda:False,on_login=None):
+def wait_for_client_ready(client, reader, timeout=120, interval=.5,cancelled=lambda:False,on_login=None,on_status=lambda packet:None):
     """A startup window alone does not mean Unity's input loop is usable."""
     deadline=time.monotonic()+timeout
-    login_attempts=0;next_login_attempt=0
+    login_attempts=0;next_login_attempt=0;last_scene=None;last_error=None;failures=0
+    def report(phase,**values):
+        on_status(dict(phase=phase,scene=last_scene,game_pid=client.pid if hasattr(client,'pid') else None,
+            read_failures=failures,update_hook=getattr(reader,'startup_update_hook',None),**values))
+    report('reading_state')
     while time.monotonic()<deadline:
         if cancelled():return False
         if not client.is_alive():raise RuntimeError('恢复中的客户端再次退出')
         try:
             info=reader.execute()
-            if info.get('scene')=='FATAL_ERROR':raise ValueError('客户端处于断线或登录失败页面')
-            if info.get('scene') in ('HUB','TOURNAMENT','GAMEPLAY'):return True
+            if not isinstance(info,dict) or not isinstance(info.get('scene'),str) or not info['scene']:
+                raise RuntimeError('startup_scene_unavailable')
+            last_scene=info['scene'];last_error=None
+            if last_scene=='FATAL_ERROR':raise ValueError('客户端处于断线或登录失败页面')
+            if last_scene=='GAMEPLAY' and not info.get('game_type'):
+                raise RuntimeError('startup_game_type_unavailable')
+            if last_scene in ('HUB','TOURNAMENT','GAMEPLAY'):
+                report('ready');return True
+            report('waiting_scene')
             if (info.get('scene')=='LOGIN' and on_login is not None and login_attempts<2
                     and time.monotonic()>=next_login_attempt):
-                if on_login():login_attempts+=1;next_login_attempt=time.monotonic()+2
-        except ValueError:raise
-        except Exception:pass
+                # A popup may appear late: a read-only "not visible" result
+                # must not consume its input budget. Rate-limit every probe.
+                next_login_attempt=time.monotonic()+2
+                try:
+                    if on_login():login_attempts+=1
+                except Exception as error:
+                    login_attempts+=1
+                    last_error=type(error).__name__+':'+str(error)
+                    report('login_error',error=last_error,traceback=traceback.format_exc())
+        except ValueError as error:
+            report('failed',error=type(error).__name__+':'+str(error),traceback=traceback.format_exc());raise
+        except Exception as error:
+            failures+=1;last_error=type(error).__name__+':'+str(error)
+            report('read_error',error=last_error,traceback=traceback.format_exc())
         time.sleep(interval)
-    raise TimeoutError('两分钟内客户端未完成加载，未启动输入 Worker')
+    report('timeout',error=last_error)
+    detail='最近场景：'+str(last_scene or '未读到')
+    if last_error:detail+='；最近读取异常：'+last_error
+    raise TimeoutError('已找到客户端，但 %s 秒内未能确认就绪（%s），未启动输入 Worker'%(timeout,detail))
