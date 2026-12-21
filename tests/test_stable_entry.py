@@ -25,6 +25,15 @@ def payload(data,version='0.3.0-rc12'):
 
 
 class StableEntryTests(unittest.TestCase):
+    def test_normal_updates_leave_shortcut_customisations_alone_until_explicit_repair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data=Path(directory).resolve();app,_,_=payload(data)
+            with patch('src.stable_entry.install_shortcuts',return_value=['desktop','programs']) as shortcuts:
+                ensure_entry(app,data);shortcuts.reset_mock()
+                next_app,_,_=payload(data,'0.3.0-rc13')
+                ensure_entry(next_app,data);shortcuts.assert_not_called()
+                ensure_entry(next_app,data,repair_shortcuts=True);shortcuts.assert_called_once()
+
     def test_entry_survives_download_deletion_and_uses_newer_registered_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
             data=Path(directory).resolve();download=data/'download.exe';download.write_bytes(b'installer')

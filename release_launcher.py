@@ -91,7 +91,7 @@ def updated_launcher(resources, data):
 
 def main(argv):
     resources=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
-    data=Path(os.environ.get('EMBERARK_DATA_DIR') or (Path(os.environ.get('LOCALAPPDATA',Path.home()))/'EmberArk'))
+    data=Path(os.environ.get('EMBERARK_DATA_DIR') or (Path(os.environ.get('LOCALAPPDATA',Path.home()))/'EmberArk')).resolve()
     data.mkdir(parents=True,exist_ok=True)
     if not argv or argv==['--background']:
         newer=updated_launcher(resources,data)

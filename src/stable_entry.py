@@ -137,6 +137,7 @@ def install_shortcuts(data,shortcut_dirs=None):
                 backup=data/'entry/shortcut-backups'/(uuid.uuid4().hex+'-'+path.name)
                 backup.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,backup)
             shortcut.TargetPath=str(target);shortcut.Arguments='';shortcut.WorkingDirectory=str(data)
+            shortcut.WindowStyle=1
             shortcut.IconLocation=str(target)+',0';shortcut.Description='HearthBeat Bot - installed version'
             shortcut.Save()
             saved=shell.CreateShortcut(str(path))
@@ -146,7 +147,7 @@ def install_shortcuts(data,shortcut_dirs=None):
     return paths
 
 
-def ensure_entry(application,data,shortcut_dirs=None):
+def ensure_entry(application,data,shortcut_dirs=None,repair_shortcuts=False):
     """Copy only the small packaged launcher; never replace a runtime or Worker."""
     data=Path(data).resolve();app=Path(application).resolve()
     if not app.is_relative_to(data/'packages') or app.name!='EmberArk':raise ValueError('Invalid entry installation source')
@@ -182,8 +183,13 @@ def ensure_entry(application,data,shortcut_dirs=None):
                     if attempt==9:raise
                     time.sleep(.2)
         finally:temporary.unlink(missing_ok=True)
-    atomic_json(data/'entry/installed.json',dict(schema=1,product='EmberArk',sha256=expected))
-    shortcuts=install_shortcuts(data,shortcut_dirs)
+    try:previous=bounded_json(data/'entry/installed.json',16384)
+    except (OSError,ValueError):previous={}
+    if repair_shortcuts or not previous.get('shortcuts_initialized'):
+        shortcuts=install_shortcuts(data,shortcut_dirs)
+    else:shortcuts=previous.get('shortcuts',[])
+    atomic_json(data/'entry/installed.json',dict(schema=1,product='EmberArk',sha256=expected,
+        shortcuts_initialized=True,shortcuts=shortcuts))
     return dict(launcher=str(target),shortcuts=shortcuts,version=record['version'])
 
 
