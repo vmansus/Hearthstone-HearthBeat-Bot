@@ -27,7 +27,7 @@ def ensure_validation_queue(plan_path):
     if (_session_tools is None or getattr(_session_tools,'operation',operation)!=operation or getattr(_session_tools,'pid',game_pid)!=game_pid):
         if _session_tools is not None:_session_tools.close()
         _session_tools=ClientSessionTools(game_pid,psutil.Process(game_pid).exe(),
-            data_root()/'ui/EmberArk.SessionTools.v32.dll',operation=operation)
+            data_root()/'ui/EmberArk.SessionTools.v33.dll',operation=operation)
     try:
         result=_session_tools.execute()
     except Exception:

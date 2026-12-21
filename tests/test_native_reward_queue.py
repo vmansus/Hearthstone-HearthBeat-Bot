@@ -11,8 +11,10 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using EmberArk.UiRead;
-public class SceneMgr { public static SceneMgr Get()=>new SceneMgr(); public string GetMode()=>"GAMEPLAY"; }
-public class GameMgr { public static bool spectator; public static GameMgr Get()=>new GameMgr(); public bool IsSpectator()=>spectator; }
+public class SceneMgr { public static string mode="GAMEPLAY";public static SceneMgr Get()=>new SceneMgr(); public string GetMode()=>mode; }
+public class GameMgr { public static bool spectator; public static GameMgr Get()=>new GameMgr(); public bool IsSpectator()=>spectator;
+ public string GetGameType(){if(SceneMgr.mode!="GAMEPLAY")throw new Exception("match not initialised");return "GT_RANKED";} }
+public class Options { public static object GetFormatType()=>throw new Exception("options not initialised"); }
 public class EndGameScreen { public static EndGameScreen s_instance=new EndGameScreen(); public bool m_shown=true; public bool m_isShowingTrackRewards=false; }
 public class GameObject { public bool activeInHierarchy=true; }
 public class RewardList { public bool ChooseOne; }
@@ -30,7 +32,7 @@ namespace Hearthstone.Progression {
   public Action onHide;public bool ignoreHide;
   public void Hide(bool animation){closes++;if(!ignoreHide)m_widget.IsChangingStates=true;onHide?.Invoke();}
  }
- public class Presenter { public bool IsShowingReward()=>true; }
+ public class Presenter { public static bool showing=true;public bool IsShowingReward()=>showing; }
  public class RewardTrackManager { public static RewardTrackManager Get()=>new RewardTrackManager(); public Presenter GetRewardPresenter()=>new Presenter(); }
 }
 public class Program {
@@ -67,6 +69,25 @@ public class Program {
   var stuck=new Hearthstone.Progression.RewardScroll();stuck.ignoreHide=true;UnityEngine.Object.views=new object[]{stuck};
   var pending=Poll();Check(!(bool)pending["reward_close_confirmed"],"submission was mistaken for a close acknowledgement");
   Poll();Check(stuck.closes==1,"unconfirmed close was spammed without waiting");
+  // The outgoing callback clears a shared flag after its listener has already
+  // made the next reward page visible. Do not lose that second page.
+  var outgoing=new Hearthstone.Progression.RewardScroll();
+  var incoming=new Hearthstone.Progression.RewardScroll();
+  EndGameScreen.s_instance.m_isShowingTrackRewards=true;
+  outgoing.onHide=()=>{
+   UnityEngine.Object.views=new object[]{incoming};
+   Hearthstone.Progression.Presenter.showing=false;
+  };
+  incoming.onHide=()=>{EndGameScreen.s_instance.m_isShowingTrackRewards=false;};
+  UnityEngine.Object.views=new object[]{outgoing};Poll();
+  var continued=Poll();
+  Check(incoming.closes==1&&!EndGameScreen.s_instance.m_isShowingTrackRewards,"next visible reward skipped because presenter flag cleared");
+  Check(!(bool)continued["reward_presenter_showing"],"presenter/view mismatch not reproduced");
+  UnityEngine.Object.views=new object[0];Check(!(bool)Poll()["found"],"empty reward queue was not released");
+  SceneMgr.mode="HUB";Check(SessionTools.StartupState().Contains("HUB"),"lobby readiness depended on match/options state");
+  SceneMgr.mode="TOURNAMENT";Check(SessionTools.StartupState().Contains("TOURNAMENT"),"deck scene not recognised");
+  SceneMgr.mode="GAMEPLAY";Check(SessionTools.StartupState().Contains("GT_RANKED"),"live game type missing");
+  SceneMgr.mode="";Check(SessionTools.StartupState().Contains("startup_scene_unavailable"),"unknown scene was silently ready");
   Console.WriteLine("Reward queue adapter scenarios passed.");
  }
 }

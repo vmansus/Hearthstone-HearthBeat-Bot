@@ -1004,7 +1004,9 @@ def QuittingBattle():
         unavailable_since = None
         if end_result is not None:
             if end_result.get('scene')=='FATAL_ERROR' or end_result.get('result_timed_out'):
-                _report_automation_diagnostic('end_result_unrecoverable','客户端已断线或结算页面90秒未推进，停止当前自动任务；诊断：runtime/end-result-latest.json。')
+                reason=('客户端明确处于断线页面' if end_result.get('scene')=='FATAL_ERROR' else
+                    '结算页面90秒未推进（阶段：%s；奖励状态：%s）'%(end_result.get('stage') or '未知',end_result.get('reward_wait_reason') or str(end_result.get('panels') or {})))
+                _report_automation_diagnostic('end_result_unrecoverable',reason+'，停止当前自动任务；诊断：runtime/end-result-latest.json。')
                 sys.exit(1)
                 return FSM_ERROR
             if end_result.get('stalled'):

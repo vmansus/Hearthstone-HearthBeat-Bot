@@ -106,7 +106,7 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
     print(f"已绑定炉石客户端 PID {client.pid}：{client.executable}", flush=True)
     from src.client_session_tools import ClientSessionTools
     health=ClientSessionTools(client.pid,client.executable,
-                              APP_ROOT/'ui/EmberArk.SessionTools.v32.dll','game_info')
+                              APP_ROOT/'ui/EmberArk.SessionTools.v33.dll','game_info')
     try:
         state=health.execute()
         if state.get('scene')=='FATAL_ERROR':
@@ -207,7 +207,7 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
         threading.Thread(target=control,name='desktop-control',daemon=True).start()
         from src.client_recovery import WorkerHealthPublisher
         health_reporter=WorkerHealthPublisher(ClientSessionTools(pid,game_executable,
-            APP_ROOT/'ui/EmberArk.SessionTools.v32.dll','game_info'),
+            APP_ROOT/'ui/EmberArk.SessionTools.v33.dll','game_info'),
             APP_ROOT/'runtime'/f'client-health-{pid}.json',os.getpid(),pid)
         health_reporter.start();atexit.register(health_reporter.close)
         if collector is not None:collector.start_monitor()
@@ -486,7 +486,7 @@ class DesktopApp:
         from web_ui import load_config
         backend=load_config().get('input_backend','isolated_client')
         component_dir=APP_ROOT/'ui' if backend=='isolated_client' else native
-        required=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v32.dll','EmberArk.UiRead.v061.dll') if backend=='isolated_client' else ('csystem.dll','hs.dll','interception.dll','inject-util.exe')
+        required=('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v33.dll','EmberArk.UiRead.v061.dll') if backend=='isolated_client' else ('csystem.dll','hs.dll','interception.dll','inject-util.exe')
         missing = [name for name in required if not (component_dir / name).is_file()]
         if missing:
             self._start_error("运行组件缺少：" + ", ".join(missing),
@@ -551,6 +551,11 @@ class DesktopApp:
     def _locate_client(self, generation, game_path, launcher_path, mode, recovery=False):
         from src.client_binding import clients_for_executable
         from src.scheduled_client import launch_game, wait_for_client,wait_for_client_ready
+        from src.startup_diagnostics import StartupDiagnostics
+        from src.app_paths import user_data_dir
+        diagnostic=StartupDiagnostics(user_data_dir()/'logs',os.getpid(),generation,
+            lambda packet:self.events.put(('client_progress',(generation,packet))))
+        diagnostic(dict(phase='finding_client',game_path=game_path))
 
         guard=None
         client=None
@@ -563,20 +568,23 @@ class DesktopApp:
                 client=resume_client
             else:
                 if not clients_for_executable(game_path):
+                    diagnostic(dict(phase='launching_client',game_path=game_path))
                     guard=launch_game(game_path, launcher_path, mode,require_existing_launcher=recovery,
                                 recovery_launch_args=getattr(self,'recovery_launch_args',[]) if recovery else None)
                 client = wait_for_client(game_path,cancelled=lambda: self.closing or generation!=self.launch_generation)
             if client is None:
                 raise TimeoutError("两分钟内未找到指定路径的炉石窗口")
+            diagnostic(dict(phase='client_found',game_pid=client.pid))
             from src.client_session_tools import ClientSessionTools
-            ready_reader=ClientSessionTools(client.pid,client.executable,APP_ROOT/'ui/EmberArk.SessionTools.v32.dll','game_info')
+            ready_reader=ClientSessionTools(client.pid,client.executable,APP_ROOT/'ui/EmberArk.SessionTools.v33.dll','startup_state')
             try:
                 from src.startup_ui import continue_startup
                 cancelled=lambda:self.closing or generation!=self.launch_generation
                 if not wait_for_client_ready(client,ready_reader,cancelled=cancelled,
-                    on_login=lambda:continue_startup(client,cancelled)):return
+                    on_login=lambda:continue_startup(client,cancelled),on_status=diagnostic):return
                 from src.queue_mode import validate_active_game_mode,configured_queue_mode
-                validate_active_game_mode(ready_reader.execute(),configured_queue_mode())
+                diagnostic(dict(phase='mode_validation',game_pid=client.pid))
+                validate_active_game_mode(ready_reader.last_result,configured_queue_mode())
             finally:ready_reader.close()
             previous_health=getattr(self,'recovery_health',None)
             if previous_health is not None:
@@ -585,6 +593,8 @@ class DesktopApp:
                 self.recovery_health=None
             self.events.put(("client_ready", (generation, client)))
         except Exception as exc:
+            import traceback
+            diagnostic(dict(phase='failed',game_pid=getattr(client,'pid',None),error=type(exc).__name__+':'+str(exc),traceback=traceback.format_exc()))
             if recovery and client is not None:self.events.put(('recovery_client_error',(generation,client,str(exc))))
             else:self.events.put(("client_error", (generation, str(exc))))
         finally:
@@ -801,7 +811,7 @@ class DesktopApp:
                     self.recovery_health=WorkerHealthFile(APP_ROOT/'runtime'/f'client-health-{client.pid}.json',client.pid,self.process.pid)
             elif health is None or getattr(health,'in_worker',False):
                 if health is not None:health.close()
-                self.recovery_health=ClientHealthPoller(client,APP_ROOT/'ui/EmberArk.SessionTools.v32.dll')
+                self.recovery_health=ClientHealthPoller(client,APP_ROOT/'ui/EmberArk.SessionTools.v33.dll')
             fatal=self.recovery_health.confirmed_fatal()
             if not fatal:return
             if self.recovery_request is None:
@@ -853,6 +863,15 @@ class DesktopApp:
                 self._append(value)
             elif kind == 'update':
                 self.updates.event(*value)
+            elif kind=='client_progress':
+                generation,packet=value
+                if generation!=self.launch_generation or not self.launch_pending:continue
+                from src.startup_diagnostics import startup_message
+                message=startup_message(packet)
+                self.status.set(message);self._append(message)
+                path=packet.get('diagnostic_path')
+                if path and getattr(self,'_startup_diagnostic_path',None)!=path:
+                    self._startup_diagnostic_path=path;self._append('启动诊断日志：'+path)
             elif kind == "client_ready":
                 generation, client = value
                 if generation != self.launch_generation:

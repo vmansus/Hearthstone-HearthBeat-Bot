@@ -72,3 +72,9 @@ $env:EMBERARK_VERIFY_NATIVE = '1'
 导出使用显式清单，不包含个人配置、日志、数据库、模型缓存、游戏程序集及外部二进制。测试夹具随源码提供；`cards.json` 由使用者在设置阶段下载。构建会自动扫描个人路径、密钥模式、编译缓存和发行内容；检查详情见 [docs/PUBLICATION.md](docs/PUBLICATION.md)。这些检查不能证明软件零缺陷或百分之百没有风险。
 
 开发约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告见 [SECURITY.md](SECURITY.md)，依赖边界见 [docs/dependency-provenance.md](docs/dependency-provenance.md)。已有代码来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，许可文本见 [LICENSE](LICENSE)。
+
+### Startup diagnostics (RC11+)
+
+启动就绪检测使用独立的只读场景查询，不再要求完整的牌局、段位或对战选项数据。查询超时会重建连接并有限切换主线程订阅；不会绕过可操作状态检查或仅延长等待时间。界面区分查找进程、等待场景、读取失败和就绪确认。每次启动的异常类型、堆栈和最近场景保存到用户数据目录 `logs/startup-*.jsonl`，重复错误限频记录。直接运行内部发行版 EXE 也读取同一用户配置目录。
+
+RC11 同时修复奖励关闭回调期间“下一张奖励已可见、展示标志却为 false”导致漏关后续奖励的情况。只处理结算或菜单中的唯一、稳定、非选择型奖励页；保留动画、观战和对局内输入保护。结算停滞与真实断线分别报告；未确认的点击不会冒充成功。自动回归验证不等同于新客户端上的完整实战保证。

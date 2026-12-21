@@ -142,6 +142,21 @@ namespace EmberArk.UiRead {
                 result["submitted"]=true;return Json(result);
             }catch(Exception error){return "{\"error\":"+Q(error.GetBaseException().Message)+"}";}
         }
+        public static string StartupState(){
+            var result=new Dictionary<string,object>{{"operation","startup_state"}};
+            try{
+                var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
+                if(String.IsNullOrEmpty(scene))throw new InvalidOperationException("startup_scene_unavailable");
+                result["scene"]=scene;
+                // Lobby readiness must not depend on rank/options/player state.
+                if(scene=="GAMEPLAY"){
+                    var type=Convert.ToString(Call(One("GameMgr"),"GetGameType"));
+                    if(String.IsNullOrEmpty(type))throw new InvalidOperationException("startup_game_type_unavailable");
+                    result["game_type"]=type;
+                }
+            }catch(Exception error){result["error"]=error.GetBaseException().Message;}
+            return Json(result);
+        }
         public static string GameInfo(){
             var game=One("GameMgr");var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
             object local=null,mulligan=null;
@@ -248,15 +263,20 @@ namespace EmberArk.UiRead {
                 if(!Convert.ToBoolean(Get(end,"m_shown")))return false;
             }
             var presenter=Call(One("Hearthstone.Progression.RewardTrackManager"),"GetRewardPresenter");
-            if(!(Call(presenter,"IsShowingReward") is bool shown&&shown))return false;
+            bool shown=Call(presenter,"IsShowingReward") is bool showing&&showing;
             var type=Find("Hearthstone.Progression.RewardScroll");if(type==null)return false;
             var active=new List<object>();
             foreach(var scroll in Call(Find("UnityEngine.Object"),"FindObjectsOfType",type) as IEnumerable??new object[0])
                 if(Convert.ToBoolean(Get(Get(scroll,"gameObject"),"activeInHierarchy")))active.Add(scroll);
+            // A hidden callback may synchronously show the next scroll before
+            // the outgoing presenter callback clears its showing flag. The
+            // visible, ready scroll is authoritative even when that flag lags.
+            if(!shown&&active.Count==0)return false;
             result["stage"]="reward_scroll";
             result["ready"]=false;result["reward_pending"]=true;
             result["reward_close_sequence"]=rewardCloseSequence;
             result["active_reward_count"]=active.Count;
+            result["reward_presenter_showing"]=shown;
             if(active.Count==0){result["reward_wait_reason"]="reward_view_pending";return true;}
             // The outgoing scroll may remain active during the next one's
             // entrance animation. Only one ready, stable candidate may close.
