@@ -10,6 +10,34 @@ from src.startup_diagnostics import StartupDiagnostics,startup_message
 
 
 class StartupReadinessTests(unittest.TestCase):
+    def test_desktop_binds_existing_lobby_using_lightweight_query_without_launch_or_input(self):
+        import queue
+        import desktop_app
+        client=NS(pid=44,executable='game.exe',is_alive=lambda:True)
+        app=NS(closing=False,launch_generation=7,_update_resume_client=None,
+            recovery_health=None,events=queue.Queue())
+        reader=NS(startup_update_hook='SceneMgr',last_result=None,close=Mock())
+        def execute():reader.last_result=dict(scene='HUB');return reader.last_result
+        reader.execute=Mock(side_effect=execute)
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('src.app_paths.user_data_dir',return_value=Path(directory)), \
+                patch('src.client_binding.clients_for_executable',return_value=[client]), \
+                patch('src.scheduled_client.wait_for_client',return_value=client), \
+                patch('src.scheduled_client.launch_game') as launch, \
+                patch('src.client_session_tools.ClientSessionTools',return_value=reader) as factory, \
+                patch('src.startup_ui.continue_startup') as startup_input, \
+                patch('src.queue_mode.configured_queue_mode',return_value='wild_ranked'):
+            desktop_app.DesktopApp._locate_client(app,7,'game.exe','launcher.exe','battlenet')
+            events=[]
+            while not app.events.empty():events.append(app.events.get())
+            self.assertIn(('client_ready',(7,client)),events)
+            rows=list(Path(directory).rglob('startup-*.jsonl'))
+            self.assertEqual(len(rows),1)
+            self.assertIn('"phase": "ready"',rows[0].read_text(encoding='utf8'))
+        self.assertEqual(factory.call_args.args[-1],'startup_state')
+        reader.execute.assert_called_once();reader.close.assert_called_once()
+        launch.assert_not_called();startup_input.assert_not_called()
+
     def test_frozen_direct_entry_and_launcher_use_same_config(self):
         from src.app_paths import config_path
         with patch('sys.frozen',True,create=True),patch.dict('os.environ',{'EMBERARK_DATA_DIR':'test-user-data','EMBERARK_CONFIG_PATH':''}):
