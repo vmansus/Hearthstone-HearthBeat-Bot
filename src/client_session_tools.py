@@ -44,7 +44,8 @@ class ClientSessionTools:
             return result
 
     def close(self):
-        if self.session is not None:self.session.detach();self.session=None;self.script=None
+        session,self.session=self.session,None;self.script=None
+        if session is not None:session.detach()
 
 
 _bound_info_reader=None

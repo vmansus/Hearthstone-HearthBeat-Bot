@@ -40,9 +40,10 @@ class IsolatedClientInput:
                 if result.get('game_pid')!=self.client.pid or result.get('error') or result.get('handled') is not True:
                     raise WindowUnavailable('虚拟输入未确认：'+str(result))
                 return result
-            except Exception:
-                session,self.session=self.session,None;self.script=None
-                if session is not None:session.detach()
+            except Exception as error:
+                if 'ui_main_thread_timeout' not in str(error):
+                    session,self.session=self.session,None;self.script=None
+                    if session is not None:session.detach()
                 raise
 
     def _send(self,geometry,phase,point,button=None):
