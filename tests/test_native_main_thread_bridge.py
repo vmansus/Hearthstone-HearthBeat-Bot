@@ -43,7 +43,7 @@ class NativeBridgeTests(unittest.TestCase):
         program=r'''
 const assert=require('node:assert/strict'),vm=require('node:vm');
 const input=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-let hooks,thread=77,calls=0,timers=[],reenter=false,failInvoke=false;
+let hooks,thread=77,calls=0,timers=[],reenter=false,failInvoke=false,missingImage=false,attaches=0,detaches=0;
 const zero={isNull:()=>true};
 const text=s=>({isNull:()=>false,readUtf8String:()=>s});
 const memory=()=>({value:zero,writePointer(v){this.value=v;},readPointer(){return this.value;},isNull:()=>false});
@@ -54,7 +54,9 @@ const ctx={console,Process:{id:44,getCurrentThreadId:()=>thread,getModuleByName:
     NativeCallback:function(fn){return fn;},
     NativeFunction:function(name){return (...args)=>{
         if(name==='mono_compile_method')throw Error('JIT compilation forbidden');
-        if(name==='mono_assembly_foreach'){args[0](memory());return;}
+        if(name==='mono_thread_attach')attaches++;
+        if(name==='mono_thread_detach')detaches++;
+        if(name==='mono_assembly_foreach'){if(!missingImage)args[0](memory());return;}
         if(name==='mono_image_get_name')return text('Assembly-CSharp');
         if(name==='mono_runtime_invoke'){
             calls++;if(reenter)hooks.onLeave();if(failInvoke)throw Error('query failed');
@@ -65,6 +67,13 @@ const ctx={console,Process:{id:44,getCurrentThreadId:()=>thread,getModuleByName:
     }}
 };
 vm.createContext(ctx);vm.runInContext(input,ctx);
+assert.equal(attaches,1);assert.equal(detaches,1);
+// A bootstrap exception must release its Mono thread before script unload.
+missingImage=true;const failedContext=Object.assign({},ctx,{rpc:{exports:{}}});
+vm.createContext(failedContext);
+assert.throws(()=>vm.runInContext(input,failedContext),/game_assembly_missing/);
+assert.equal(attaches,2);assert.equal(detaches,2);missingImage=false;
+
 (async()=>{
     let expired=ctx.rpc.exports.snapshot();
     thread=88;hooks.onLeave();assert.equal(calls,0);

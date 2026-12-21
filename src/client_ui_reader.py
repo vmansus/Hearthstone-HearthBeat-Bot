@@ -8,7 +8,10 @@ SOURCE=r'''
 const mono=Process.getModuleByName('mono-2.0-bdwgc.dll');
 const api=(n,r,a)=>new NativeFunction(mono.getExportByName(n),r,a);
 const domain=api('mono_get_root_domain','pointer',[])();
+if(domain.isNull())throw new Error('mono_domain_unavailable');
 const attached=api('mono_thread_attach','pointer',['pointer'])(domain);
+if(attached.isNull())throw new Error('mono_thread_unavailable');
+try{
 const find=api('mono_class_from_name','pointer',['pointer','pointer','pointer']);
 const method=api('mono_class_get_method_from_name','pointer',['pointer','pointer','int']);
 const utf=s=>Memory.allocUtf8String(s);
@@ -59,7 +62,6 @@ installMainThreadCallback(()=>{
  }catch(error){request.reject(new Error(String(error)));}
  finally{busy=false;}
 });
-api('mono_thread_detach','void',['pointer'])(attached);
 rpc.exports={snapshot(){return new Promise((resolve,reject)=>{
  if(pending){reject(new Error('ui_snapshot_busy'));return;}
  const request={resolve,reject};pending=request;
@@ -69,6 +71,7 @@ rpc.exports={snapshot(){return new Promise((resolve,reject)=>{
  const task={resolve,reject,kind:'collection',ids};pending=task;
  setTimeout(()=>{if(pending===task){pending=null;reject(new Error('ui_main_thread_timeout:'+JSON.stringify(mainThreadStatus())));}},1500);
 });}};
+}finally{api('mono_thread_detach','void',['pointer'])(attached);}
 '''
 
 

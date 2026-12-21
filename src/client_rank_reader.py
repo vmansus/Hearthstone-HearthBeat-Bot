@@ -8,7 +8,10 @@ SOURCE=r'''
 const mono=Process.getModuleByName('mono-2.0-bdwgc.dll');
 const api=(n,r,a)=>new NativeFunction(mono.getExportByName(n),r,a);
 const domain=api('mono_get_root_domain','pointer',[])();
+if(domain.isNull())throw new Error('mono_domain_unavailable');
 const thread=api('mono_thread_attach','pointer',['pointer'])(domain);
+if(thread.isNull())throw new Error('mono_thread_unavailable');
+try{
 function readCachedRanks(){
 try {
  let image;
@@ -92,8 +95,8 @@ try {
 }
 let rankPending=true;
 installMainThreadCallback(()=>{if(!rankPending)return;rankPending=false;readCachedRanks();});
-api('mono_thread_detach','void',['pointer'])(thread);
 setTimeout(()=>{if(rankPending){rankPending=false;send({error:'rank_main_thread_timeout:'+JSON.stringify(mainThreadStatus())});}},2000);
+}finally{api('mono_thread_detach','void',['pointer'])(thread);}
 '''
 
 
