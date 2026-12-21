@@ -48,7 +48,7 @@ def prepare_application(resources,data):
         try:ready=json.loads(marker.read_text(encoding='utf8')).get('sha256')==info['sha256']
         except (OSError,ValueError):pass
         app=cache/'EmberArk'
-        critical=('EmberArk.exe','EmberArkWorker.exe','ui/EmberArk.InputBridge.v5.dll','ui/EmberArk.SessionTools.v33.dll','ui/EmberArk.UiRead.v061.dll','cards.json')
+        critical=('EmberArk.exe','EmberArkWorker.exe','entry/HearthBeat-Bot.exe','ui/EmberArk.InputBridge.v5.dll','ui/EmberArk.SessionTools.v33.dll','ui/EmberArk.UiRead.v061.dll','cards.json')
         if not ready or not all((app/name).is_file() for name in critical):
             # Repair only this exact version/hash cache. Never remove user data.
             if cache.exists():
@@ -91,7 +91,7 @@ def updated_launcher(resources, data):
 
 def main(argv):
     resources=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
-    data=Path(os.environ.get('EMBERARK_DATA_DIR') or (Path(os.environ.get('LOCALAPPDATA',Path.home()))/'EmberArk'))
+    data=Path(os.environ.get('EMBERARK_DATA_DIR') or (Path(os.environ.get('LOCALAPPDATA',Path.home()))/'EmberArk')).resolve()
     data.mkdir(parents=True,exist_ok=True)
     if not argv or argv==['--background']:
         newer=updated_launcher(resources,data)
@@ -101,8 +101,20 @@ def main(argv):
             subprocess.Popen([str(newer),*argv],cwd=newer.parent,env=environment,creationflags=subprocess.CREATE_NO_WINDOW)
             return 0
     app,info=prepare_application(resources,data)
+    from src.stable_entry import register_payload,ensure_entry,verification_shortcuts
+    normal=not argv or argv==['--background']
+    register_payload(data,app,(resources/'payload-info.json').read_bytes(),activate=normal or argv[:1]==['--entry-install-check'])
     env=os.environ.copy();env['EMBERARK_DATA_DIR']=str(data);env['EMBERARK_CONFIG_PATH']=str(data/'ui_config.json')
     env['PYINSTALLER_RESET_ENVIRONMENT']='1'
+    if normal:
+        try:ensure_entry(app,data,verification_shortcuts())
+        except Exception:
+            (data/'entry-install-error.log').write_text(traceback.format_exc(),encoding='utf8')
+    if argv[:1]==['--entry-install-check']:
+        if len(argv)!=2:raise ValueError('Invalid entry installation check arguments')
+        result=ensure_entry(app,data,verification_shortcuts())
+        Path(argv[1]).write_text(json.dumps(result),encoding='utf8')
+        return 0
     if argv[:1]==['--bootstrap-check']:
         Path(argv[1]).write_text(json.dumps(dict(version=info['version'],application=str(app),data=str(data),file_count=len(info['files']),verified=True),ensure_ascii=False,indent=2),encoding='utf8')
         return 0
@@ -121,5 +133,6 @@ if __name__=='__main__':
     except Exception:
         root=Path(os.environ.get('EMBERARK_DATA_DIR') or (Path(os.environ.get('LOCALAPPDATA',Path.home()))/'EmberArk'))
         root.mkdir(parents=True,exist_ok=True);log=root/'launcher-error.log';log.write_text(traceback.format_exc(),encoding='utf8')
-        ctypes.windll.user32.MessageBoxW(None,'启动失败。诊断日志：'+str(log),'HearthBeat Bot',0x10)
+        if sys.argv[1:2]!=['--entry-install-check']:
+            ctypes.windll.user32.MessageBoxW(None,'启动失败。诊断日志：'+str(log),'HearthBeat Bot',0x10)
         raise SystemExit(1)

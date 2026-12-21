@@ -58,6 +58,8 @@ try:
  run(['--bootstrap-check',str(REPORTS/'bootstrap.json')],'extracting_and_verifying')
  bootstrap=json.loads((REPORTS/'bootstrap.json').read_text(encoding='utf8'))
  if Path(bootstrap['data']).resolve()!=DATA.resolve():raise RuntimeError('User-data isolation failed')
+ env.update(EMBERARK_CHECK_DESKTOP='HearthBeatVerify-entry-install-'+str(os.getpid()),EMBERARK_ENTRY_CHECK_ROOT=str(BASE/'entry-shortcuts'))
+ run(['--entry-install-check',str(REPORTS/'entry-install.json')],'checking_fixed_entry_install')
  run(['--desktop-check',str(REPORTS/'desktop.json')],'checking_frozen_desktop')
  desktop=json.loads((REPORTS/'desktop.json').read_text(encoding='utf8'))
  if desktop['version']!=args.version or not desktop['title'].startswith('HearthBeat Bot'):raise RuntimeError('Wrong product version/name')
@@ -83,7 +85,9 @@ try:
  handoff_checked=verify_update_handoff(ROOT,DATA,exe,bootstrap['application'],args.version)
  from verify_incremental_update import verify_incremental_update
  incremental=verify_incremental_update(ROOT,DATA,exe,bootstrap['application'],args.version,args.exe.parent)
- save(state='passed',incremental_update_checked=incremental is not None,incremental_transfer=incremental,version=desktop['version'],title=desktop['title'],single_file_only=True,foreground_unchanged=True,sidebar_scales=[1.0,1.5,2.0],dependencies=checks['checks'],data=str(DATA),application=bootstrap['application'],no_game_started=True,update_handoff_checked=handoff_checked)
+ from verify_stable_entry import verify_stable_entry
+ entry_checked=verify_stable_entry(DATA,exe,args.version)
+ save(state='passed',stable_entry_checked=entry_checked,incremental_update_checked=incremental is not None,incremental_transfer=incremental,version=desktop['version'],title=desktop['title'],single_file_only=True,foreground_unchanged=True,sidebar_scales=[1.0,1.5,2.0],dependencies=checks['checks'],data=str(DATA),application=bootstrap['application'],no_game_started=True,update_handoff_checked=handoff_checked)
 except Exception as exc:
  save(state='failed',error=str(exc),traceback=traceback.format_exc())
  raise SystemExit(1)

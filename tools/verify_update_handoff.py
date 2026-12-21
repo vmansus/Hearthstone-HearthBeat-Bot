@@ -53,6 +53,7 @@ def verify_update_handoff(root, data, exe, application, version, staged=None):
         name='HearthBeatVerify-handoff-'+str(os.getpid())
         desktop=user32.CreateDesktopW(name,None,None,0,0x01FF,None)
         if not desktop:raise ctypes.WinError(ctypes.get_last_error())
+        environment.update(EMBERARK_CHECK_DESKTOP=name,EMBERARK_ENTRY_CHECK_ROOT=str(data.parent/'entry-shortcuts'))
         startup=win32process.STARTUPINFO();startup.lpDesktop=name
         command=subprocess.list2cmdline([str(application/'EmberArk.exe'),'--update-handoff',packet['token']])
         before=int(user32.GetForegroundWindow())

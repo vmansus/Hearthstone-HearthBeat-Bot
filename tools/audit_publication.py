@@ -121,7 +121,7 @@ def audit_payload(path, markers):
             data = archive.read(entry)
             for category in inspect_name(name) + reviewed_upstream(data, name, inspect_bytes(data, markers)):
                 findings.append({'file': name, 'category': category})
-            if name.endswith(('/EmberArk.exe', '/EmberArkWorker.exe')):
+            if name.endswith(('/EmberArk.exe', '/EmberArkWorker.exe', '/entry/HearthBeat-Bot.exe')):
                 target = Path(directory) / PurePosixPath(name).name
                 target.write_bytes(data)
                 findings.extend(audit_frozen(target, markers, name))

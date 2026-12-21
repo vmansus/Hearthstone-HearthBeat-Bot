@@ -26,6 +26,13 @@ class DesktopUpdates:
         self.next_check = 0.
         self.failed_worker = False
         self.restore_pending = (user_data_dir() / 'updates/staged.json').is_file()
+        self.entry_pending=bool(getattr(sys,'frozen',False) and not getattr(app,'preview',False))
+
+    def repair_entry(self,automatic=False):
+        if self.busy or self.armed:return
+        from src.stable_entry import ensure_entry,verification_shortcuts
+        application=Path(sys.executable).resolve().parent
+        self._job('entry_ready',lambda:ensure_entry(application,user_data_dir(),verification_shortcuts(),repair_shortcuts=not automatic))
 
     def preferences(self):
         return dict(update_check_enabled=self.check_enabled.get(),
@@ -73,10 +80,15 @@ class DesktopUpdates:
             return
         self.busy = False
         if error:
+            if operation=='entry_ready':
+                self.app._append('固定启动入口未完成：'+error+'；可在“程序更新”中重试修复。')
+                return
             self.status.set('更新未完成，继续使用当前版本；详情见运行日志')
             self.app._append('更新未完成，未替换当前程序：' + error)
             return
-        if operation == 'checked':
+        if operation=='entry_ready':
+            self.app._append('固定启动入口已准备：'+value['launcher'])
+        elif operation == 'checked':
             self.release = value
             if value is None:
                 self.status.set('当前已是所选通道的最新版本：' + PRODUCT_VERSION)
@@ -115,6 +127,8 @@ class DesktopUpdates:
         app = self.app
         if app.closing:
             return
+        if getattr(self,'entry_pending',False) and not self.busy and not self.armed:
+            self.entry_pending=False;self.repair_entry(automatic=True);return
         if getattr(self,'restore_pending',False) and not self.busy and not self.armed:
             self.restore_pending=False
             def restore():

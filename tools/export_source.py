@@ -8,7 +8,7 @@ ROOT_FILES={'desktop_app.py','main.py','FSM_action.py','click.py','get_screen.py
     'log_op.py','log_state.py','power_log.py','print_info.py','json_op.py',
     'strategy.py','strategy_entity.py','manual_controller.py','web_ui.py',
     'requirements.txt','requirements-dev.txt','requirements-lock.txt','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
-    'CONTRIBUTING.md','SECURITY.md','AGENTS.md','.gitignore','EmberArk.spec','EmberArk.OneFile.spec','release_launcher.py'}
+    'CONTRIBUTING.md','SECURITY.md','AGENTS.md','.gitignore','EmberArk.spec','EmberArk.OneFile.spec','release_launcher.py','stable_launcher.py','HearthBeat.Entry.spec'}
 
 
 def source_files():
@@ -33,7 +33,7 @@ def source_files():
     for name in ('build_emberark.ps1','build_ui_reader.ps1','export_source.py','fetch_cards.py','verify_source_release.py',
                  'build_local_release.ps1','build_runtime_from_bundle.py','package_payload.py','prepare_ocr_models.py',
                  'verify_components.py','finish_local_release.py','verify_single_exe.py','audit_publication.py','build_brand_assets.py','verify_reference_contracts.py',
-                 'check_change_policy.py','finalize_ci_release.py','publish_github_release.py','configure_repository.py','verify_update_handoff.py','build_update_index.py','verify_incremental_update.py'):files.append(ROOT/'tools'/name)
+                 'check_change_policy.py','finalize_ci_release.py','publish_github_release.py','configure_repository.py','verify_update_handoff.py','build_update_index.py','verify_incremental_update.py','verify_stable_entry.py'):files.append(ROOT/'tools'/name)
     return files
 
 

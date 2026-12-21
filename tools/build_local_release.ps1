@@ -59,6 +59,13 @@ if ($RuntimeBundle) {
     & $taskPython -m PyInstaller --noconfirm --distpath $taskDesktop --workpath (Join-Path $taskBuild 'pyinstaller-desktop') EmberArk.spec
 }
 if ($LASTEXITCODE -ne 0) { throw 'Desktop runtime build failed.' }
+$taskEntryOutput = Join-Path $taskDesktop 'EmberArk/entry'
+$taskSavedEpoch = $env:SOURCE_DATE_EPOCH
+try {
+    $env:SOURCE_DATE_EPOCH = '1711929600'
+    & $taskPython -m PyInstaller --noconfirm --distpath $taskEntryOutput --workpath (Join-Path $taskBuild 'pyinstaller-entry') HearthBeat.Entry.spec
+    if ($LASTEXITCODE -ne 0) { throw 'Fixed launcher build failed.' }
+} finally { $env:SOURCE_DATE_EPOCH = $taskSavedEpoch }
 $taskPayload = Join-Path $taskBuild 'payload'
 & $taskPython tools/package_payload.py --app (Join-Path $taskDesktop 'EmberArk') --components $ComponentsDir --models $ModelsDir --output $taskPayload --version $taskVersion
 if ($LASTEXITCODE -ne 0) { throw 'Clean payload creation failed.' }
