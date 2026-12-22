@@ -473,6 +473,24 @@ def ChoosingHeroAction():
     if quitting_flag or stop_after_current_game:
         sys.exit(0)
 
+    # A lobby state can survive a fast scene change or an earlier pixel
+    # classification. Reconcile before trying to validate a lobby-only mode.
+    if click.message_input is not None and get_screen.has_bound_client():
+        from src.client_session_tools import bound_game_info
+        try:native=bound_game_info() or {}
+        except Exception as error:
+            _report_automation_diagnostic('chooser_scene_unavailable','选牌阶段读取客户端场景失败：'+str(error))
+            time.sleep(.2)
+            return FSM_CHOOSING_HERO
+        if native.get('scene')=='GAMEPLAY':
+            info_print('客户端已进入对局，恢复换牌、对战或结算处理；未重复匹配。')
+            return FSM_CHOOSING_CARD
+        if native.get('finding_game') is True:return FSM_MATCHING
+        if native.get('scene')=='HUB':return FSM_MAIN_MENU
+        if native.get('scene')!='TOURNAMENT':
+            _report_automation_diagnostic('chooser_scene_not_ready','当前不是套牌页面，正在重新识别客户端场景。')
+            return FSM_ERROR
+
     from src.card_catalog import data_root
     from src.special_validation_plan import select_validation_deck,ensure_validation_queue
     if not ensure_validation_queue(data_root()/'runtime/special-validation-plan.json'):

@@ -71,3 +71,17 @@ class NativeLobbyClassificationTests(unittest.TestCase):
         with patch('src.client_session_tools.bound_game_info',return_value=dict(scene='HUB')):
             self.assertEqual(ns['run_automatic_battle_step'](),'error')
         refresh.assert_not_called()
+
+
+class NativeGameplayClassificationTests(unittest.TestCase):
+    def test_unknown_mulligan_metadata_never_falls_through_to_board_pixels(self):
+        import get_screen
+        for metadata in ({},dict(mulligan_active=None),dict(mulligan_active=False)):
+            with patch.object(get_screen,'get_HS_hwnd',return_value=12), \
+                    patch.object(get_screen,'_background_frames',object()), \
+                    patch.object(get_screen,'get_bound_client',return_value=object()), \
+                    patch('src.client_session_tools.bound_game_info',return_value=dict(scene='GAMEPLAY',**metadata)), \
+                    patch('src.capture.box_window_capture.read_client_pixels') as pixels:
+                expected=get_screen.FSM_BATTLING if metadata.get('mulligan_active') is False else get_screen.FSM_CHOOSING_CARD
+                self.assertEqual(get_screen.get_state(),expected)
+            pixels.assert_not_called()
