@@ -215,7 +215,11 @@ def native_scene_state(info):
     scene=info.get('scene')
     if scene=='HUB':return FSM_MAIN_MENU
     if scene=='TOURNAMENT':return FSM_MATCHING if info.get('finding_game') is True else FSM_CHOOSING_HERO
-    if scene=='GAMEPLAY':return FSM_CHOOSING_CARD if info.get('mulligan_active') is True else None
+    if scene=='GAMEPLAY':
+        # Missing native mulligan metadata is not permission to classify the
+        # board as a lobby by a coincidentally matching pixel. The card phase
+        # already resolves mulligan, live turns and finished games via logs.
+        return FSM_BATTLING if info.get('mulligan_active') is False else FSM_CHOOSING_CARD
     return FSM_ERROR
 
 

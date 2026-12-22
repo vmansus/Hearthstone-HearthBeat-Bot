@@ -16,12 +16,15 @@ class MatchmakingGuardTests(unittest.TestCase):
         self.click=Mock()
         self.ns=dict(quitting_flag=False,stop_after_current_game=False,choose_hero_count=0,
             desired_deck_name='Test',time=Mock(),sys=Mock(),print_out=Mock(),
-            FSM_CHOOSING_HERO=5,FSM_ERROR=-1,FSM_MATCHING=6,
+            FSM_CHOOSING_HERO=5,FSM_ERROR=-1,FSM_MATCHING=6,FSM_CHOOSING_CARD=7,FSM_MAIN_MENU=1,FSM_QUITTING_BATTLE=9,
             _report_automation_diagnostic=Mock(),click=self.click,
             get_screen=SimpleNamespace(has_bound_client=lambda:True),
             recommendation_reader=SimpleNamespace(backend=Mock()),
             _active_log_root=Mock(),info_print=Mock(),statistics_service=Mock())
         exec(compile(ast.Module(body=[function],type_ignores=[]),str(source),'exec'),self.ns)
+        self.scene=patch('src.client_session_tools.bound_game_info',return_value=dict(scene='TOURNAMENT',finding_game=False)).start()
+        self.addCleanup(patch.stopall)
+
 
     def test_unconfirmed_casual_never_queues_or_saturates_retry_counter(self):
         with patch('src.special_validation_plan.ensure_validation_queue',return_value=False):
@@ -59,3 +62,34 @@ class MatchmakingGuardTests(unittest.TestCase):
              patch('src.deck_selection.select_bound_deck',return_value=SimpleNamespace(name='Test',deck_id='1')):
             self.assertEqual(self.ns['ChoosingHeroAction'](),6)
         self.click.run_hearthstone_action.assert_called_once_with(self.click.match_opponent)
+
+    def test_gameplay_escapes_lobby_guard_before_mode_checks_or_deck_selection(self):
+        self.scene.return_value=dict(scene='GAMEPLAY',mulligan_active=None)
+        with patch('src.special_validation_plan.ensure_validation_queue',return_value=False) as guard, \
+                patch('src.deck_selection.select_bound_deck') as decks:
+            self.assertEqual(self.ns['ChoosingHeroAction'](),7)
+        guard.assert_not_called();decks.assert_not_called()
+        self.click.run_hearthstone_action.assert_not_called()
+
+    def test_matching_popup_does_not_revalidate_or_requeue(self):
+        self.scene.return_value=dict(scene='TOURNAMENT',finding_game=True)
+        with patch('src.special_validation_plan.ensure_validation_queue') as guard:
+            self.assertEqual(self.ns['ChoosingHeroAction'](),6)
+        guard.assert_not_called();self.click.run_hearthstone_action.assert_not_called()
+
+    def test_ended_game_adoption_reaches_result_phase_without_queue_input(self):
+        self.scene.return_value=dict(scene='GAMEPLAY',mulligan_active=None)
+        path=Path(__file__).resolve().parents[1]/'FSM_action.py'
+        function=next(n for n in ast.parse(path.read_text(encoding='utf8')).body if isinstance(n,ast.FunctionDef) and n.name=='ChoosingCardAction')
+        exec(compile(ast.Module(body=[function],type_ignores=[]),str(path),'exec'),self.ns)
+        self.ns['refresh_snapshot']=Mock(return_value=SimpleNamespace(is_end=True))
+        with patch('src.special_validation_plan.ensure_validation_queue') as guard:
+            self.assertEqual(self.ns['ChoosingHeroAction'](),7)
+            self.assertEqual(self.ns['ChoosingCardAction'](),9)
+        guard.assert_not_called();self.click.run_hearthstone_action.assert_not_called()
+
+    def test_unavailable_scene_never_authorizes_lobby_input(self):
+        self.scene.side_effect=RuntimeError('state unavailable')
+        with patch('src.special_validation_plan.ensure_validation_queue') as guard:
+            self.assertEqual(self.ns['ChoosingHeroAction'](),5)
+        guard.assert_not_called();self.click.run_hearthstone_action.assert_not_called()
