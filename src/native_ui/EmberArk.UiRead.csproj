@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <AssemblyName>EmberArk.UiRead.v061</AssemblyName>
+    <AssemblyName>EmberArk.UiRead.v062</AssemblyName>
     <LangVersion>latest</LangVersion>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
-  <ItemGroup><Compile Include="ReadOnlySnapshot.cs" /><Compile Include="BattlegroundsSnapshot.cs" /><Compile Include="InputDiagnostics.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="ReflectionMetadata.cs" /><Compile Include="ReadOnlySnapshot.cs" /><Compile Include="BattlegroundsSnapshot.cs" /><Compile Include="InputDiagnostics.cs" /></ItemGroup>
 </Project>

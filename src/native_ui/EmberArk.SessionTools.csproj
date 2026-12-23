@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <AssemblyName>EmberArk.SessionTools.v33</AssemblyName>
+    <AssemblyName>EmberArk.SessionTools.v34</AssemblyName>
     <LangVersion>latest</LangVersion>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
-  <ItemGroup><Compile Include="SessionTools.cs" /><Compile Include="BattlegroundsSession.cs" /><Compile Include="ConcedeSession.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="ReflectionMetadata.cs" /><Compile Include="SessionTools.cs" /><Compile Include="BattlegroundsSession.cs" /><Compile Include="ConcedeSession.cs" /></ItemGroup>
 </Project>

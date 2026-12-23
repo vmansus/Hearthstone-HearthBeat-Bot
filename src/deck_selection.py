@@ -109,7 +109,7 @@ def select_bound_deck(name, log_root, backend):
     if pid:
         if _live_selector is None or _live_selector.reader.pid != pid:
             _live_selector = LiveDeckSelector(ClientSessionTools(pid, client.executable,
-                data_root()/'ui/EmberArk.SessionTools.v33.dll', operation='deck_picker'))
+                data_root()/'ui/EmberArk.SessionTools.v34.dll', operation='deck_picker'))
         return _live_selector.select(name, log_root)
     return DeckSelector(backend).select(name, log_root)
 
@@ -264,7 +264,7 @@ def match_bound_queue():
         raise DeckSelectionPending(str(exc)) from exc
     if hold is not None and hold.action=='concede':print('段位保持：'+hold.reason+'；进入下一局后优先投降。',flush=True)
     reader=ClientSessionTools(client.pid,client.executable,
-        data_root()/'ui/EmberArk.SessionTools.v33.dll',operation='deck_picker')
+        data_root()/'ui/EmberArk.SessionTools.v34.dll',operation='deck_picker')
     try:
         selector=LiveDeckSelector(reader)
         current=selector._snapshot();play=current.get('play') or {}
@@ -273,7 +273,7 @@ def match_bound_queue():
         if not current.get('selected_id') or play.get('enabled') is not True:
             raise DeckSelectionPending('开始按钮尚不可用')
         starter=ClientSessionTools(client.pid,client.executable,
-            data_root()/'ui/EmberArk.SessionTools.v33.dll',operation=start_operation,argument=str(current['selected_id']))
+            data_root()/'ui/EmberArk.SessionTools.v34.dll',operation=start_operation,argument=str(current['selected_id']))
         try:
             if starter.execute().get('handled') is not True:
                 raise DeckSelectionPending('客户端尚未接受匹配开始操作')

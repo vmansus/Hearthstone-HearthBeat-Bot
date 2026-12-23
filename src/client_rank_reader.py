@@ -95,7 +95,8 @@ try {
 }
 let rankPending=true;
 installMainThreadCallback(()=>{if(!rankPending)return;rankPending=false;readCachedRanks();});
-setTimeout(()=>{if(rankPending){rankPending=false;send({error:'rank_main_thread_timeout:'+JSON.stringify(mainThreadStatus())});}},2000);
+armMainThreadCallback();
+setTimeout(()=>{if(rankPending){rankPending=false;disarmMainThreadCallback();send({error:'rank_main_thread_timeout:'+JSON.stringify(mainThreadStatus())});}},2000);
 }finally{api('mono_thread_detach','void',['pointer'])(thread);}
 '''
 

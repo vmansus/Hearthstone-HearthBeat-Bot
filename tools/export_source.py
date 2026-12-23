@@ -33,7 +33,7 @@ def source_files():
     for name in ('build_emberark.ps1','build_ui_reader.ps1','export_source.py','fetch_cards.py','verify_source_release.py',
                  'build_local_release.ps1','build_runtime_from_bundle.py','package_payload.py','prepare_ocr_models.py',
                  'verify_components.py','finish_local_release.py','verify_single_exe.py','audit_publication.py','build_brand_assets.py','verify_reference_contracts.py',
-                 'check_change_policy.py','finalize_ci_release.py','publish_github_release.py','configure_repository.py','verify_update_handoff.py','build_update_index.py','verify_incremental_update.py','verify_stable_entry.py'):files.append(ROOT/'tools'/name)
+                 'check_change_policy.py','finalize_ci_release.py','publish_github_release.py','configure_repository.py','verify_update_handoff.py','build_update_index.py','verify_incremental_update.py','verify_stable_entry.py','benchmark_native_gate.py'):files.append(ROOT/'tools'/name)
     return files
 
 

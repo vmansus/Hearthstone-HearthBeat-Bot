@@ -64,12 +64,12 @@ installMainThreadCallback(()=>{
 });
 rpc.exports={snapshot(){return new Promise((resolve,reject)=>{
  if(pending){reject(new Error('ui_snapshot_busy'));return;}
- const request={resolve,reject};pending=request;
- setTimeout(()=>{if(pending===request){pending=null;reject(new Error('ui_main_thread_timeout:'+JSON.stringify(mainThreadStatus())));}},1500);
+ const request={resolve,reject};pending=request;armMainThreadCallback();
+ setTimeout(()=>{if(pending===request){pending=null;disarmMainThreadCallback();reject(new Error('ui_main_thread_timeout:'+JSON.stringify(mainThreadStatus())));}},1500);
 });},collectioncounts(ids){return new Promise((resolve,reject)=>{
  if(pending){reject(new Error('ui_snapshot_busy'));return;}
- const task={resolve,reject,kind:'collection',ids};pending=task;
- setTimeout(()=>{if(pending===task){pending=null;reject(new Error('ui_main_thread_timeout:'+JSON.stringify(mainThreadStatus())));}},1500);
+ const task={resolve,reject,kind:'collection',ids};pending=task;armMainThreadCallback();
+ setTimeout(()=>{if(pending===task){pending=null;disarmMainThreadCallback();reject(new Error('ui_main_thread_timeout:'+JSON.stringify(mainThreadStatus())));}},1500);
 });}};
 }finally{api('mono_thread_detach','void',['pointer'])(attached);}
 '''
