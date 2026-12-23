@@ -11,37 +11,20 @@ namespace EmberArk.UiRead
     public static partial class ReadOnlySnapshot
     {
         static readonly BindingFlags Flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
-        static readonly Dictionary<string,Type> Types=new Dictionary<string,Type>();
-        static Type Find(string name) {
-            if(Types.TryGetValue(name,out var type))return type;
-            foreach(var assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-                type=assembly.GetType(name,false);if(type!=null){Types[name]=type;return type;}
-            }
-            return null;
-        }
+        static Type Find(string name){return ReflectionMetadata.Find(name);}
         static object Call(object value,string name,params object[] args) {
             if(value==null)return null;
             var type=value as Type??value.GetType();
-            foreach(var method in type.GetMethods(Flags)) {
-                if(method.Name!=name||method.GetParameters().Length!=args.Length)continue;
-                var parameters=method.GetParameters();bool match=true;
-                for(int i=0;i<args.Length;i++)if(args[i]!=null&&!parameters[i].ParameterType.IsInstanceOfType(args[i]))match=false;
-                if(match) {
-                    try{return method.Invoke(value is Type?null:value,args);}
-                    catch(TargetInvocationException error){if(!error.Data.Contains("query"))error.Data["query"]=type.FullName+"."+name;throw;}
-                }
-            }
-            return null;
+            var method=ReflectionMetadata.Method(type,name,args);
+            if(method==null)return null;
+            try{return method.Invoke(value is Type?null:value,args);}
+            catch(TargetInvocationException error){if(!error.Data.Contains("query"))error.Data["query"]=type.FullName+"."+name;throw;}
         }
         static object Get(object value,string name) {
             if(value==null)return null;
             var type=value as Type??value.GetType();var target=value is Type?null:value;
-            PropertyInfo property=null;FieldInfo field=null;
-            for(var current=type;current!=null;current=current.BaseType) {
-                property=current.GetProperty(name,Flags|BindingFlags.DeclaredOnly);
-                field=current.GetField(name,Flags|BindingFlags.DeclaredOnly);
-                if(property!=null||field!=null)break;
-            }
+            var member=ReflectionMetadata.Member(type,name);
+            var property=member as PropertyInfo;var field=member as FieldInfo;
             try{return property!=null?property.GetValue(target,null):field?.GetValue(target);}
             catch(Exception error){
                 // Unity retains managed wrappers after the native actor has

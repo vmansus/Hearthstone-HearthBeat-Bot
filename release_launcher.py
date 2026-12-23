@@ -48,7 +48,7 @@ def prepare_application(resources,data):
         try:ready=json.loads(marker.read_text(encoding='utf8')).get('sha256')==info['sha256']
         except (OSError,ValueError):pass
         app=cache/'EmberArk'
-        critical=('EmberArk.exe','EmberArkWorker.exe','entry/HearthBeat-Bot.exe','ui/EmberArk.InputBridge.v5.dll','ui/EmberArk.SessionTools.v33.dll','ui/EmberArk.UiRead.v061.dll','cards.json')
+        critical=('EmberArk.exe','EmberArkWorker.exe','entry/HearthBeat-Bot.exe','ui/EmberArk.InputBridge.v5.dll','ui/EmberArk.SessionTools.v34.dll','ui/EmberArk.UiRead.v062.dll','cards.json')
         if not ready or not all((app/name).is_file() for name in critical):
             # Repair only this exact version/hash cache. Never remove user data.
             if cache.exists():

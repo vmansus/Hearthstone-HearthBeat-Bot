@@ -9,12 +9,18 @@ using System.Text;
 namespace EmberArk.UiRead {
     public static partial class SessionTools {
         static readonly BindingFlags F=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
-        static Type Find(string n){foreach(var a in AppDomain.CurrentDomain.GetAssemblies()){var t=a.GetType(n,false);if(t!=null)return t;}return null;}
+        static Type Find(string n){return ReflectionMetadata.Find(n);}
         static object Call(object o,string n,params object[] args){
             if(o==null)return null;var t=o as Type??o.GetType();
-            foreach(var m in t.GetMethods(F)){if(m.Name!=n||m.GetParameters().Length!=args.Length)continue;bool ok=true;var ps=m.GetParameters();for(int i=0;i<args.Length;i++)if(args[i]!=null&&!ps[i].ParameterType.IsInstanceOfType(args[i]))ok=false;if(ok)return m.Invoke(o is Type?null:o,args);}return null;
+            var method=ReflectionMetadata.Method(t,n,args);
+            return method==null?null:method.Invoke(o is Type?null:o,args);
         }
-        static object Get(object o,string n){if(o==null)return null;var target=o is Type?null:o;for(var t=o as Type??o.GetType();t!=null;t=t.BaseType){var p=t.GetProperty(n,F|BindingFlags.DeclaredOnly);if(p!=null)return p.GetValue(target,null);var field=t.GetField(n,F|BindingFlags.DeclaredOnly);if(field!=null)return field.GetValue(target);}return null;}
+        static object Get(object o,string n){
+            if(o==null)return null;var target=o is Type?null:o;
+            var member=ReflectionMetadata.Member(o as Type??o.GetType(),n);
+            if(member is PropertyInfo property)return property.GetValue(target,null);
+            return (member as FieldInfo)?.GetValue(target);
+        }
         static object One(string n){return Call(Find(n),"Get");}
         static string Q(string s){return "\""+(s??"").Replace("\\","\\\\").Replace("\"","\\\"").Replace("\r","\\r").Replace("\n","\\n")+"\"";}
         public static string EnsureCasual(){return EnsureQueue("VFT_CASUAL",false,"ensure_casual");}

@@ -32,7 +32,7 @@ foreach ($taskFile in @('cards.json','LICENSE','THIRD_PARTY_NOTICES.md','README.
 Copy-Item -LiteralPath 'assets' -Destination $taskOutput -Recurse -Force
 $taskUiOutput=Join-Path $taskOutput 'ui'
 New-Item -ItemType Directory -Path $taskUiOutput -Force | Out-Null
-foreach ($taskFile in @('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v33.dll','EmberArk.UiRead.v061.dll')) {
+foreach ($taskFile in @('EmberArk.InputBridge.v5.dll','EmberArk.SessionTools.v34.dll','EmberArk.UiRead.v062.dll')) {
     Copy-Item -LiteralPath (Join-Path 'ui' $taskFile) -Destination $taskUiOutput -Force
 }
 $taskNativeOutput = Join-Path $taskOutput 'native'

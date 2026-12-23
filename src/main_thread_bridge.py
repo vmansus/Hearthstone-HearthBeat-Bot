@@ -4,15 +4,33 @@
 BRIDGE = r'''
 const targetMainThread = __MAIN_THREAD_ID__;
 let mainThreadCallbacks=0, bridgeRunning=false;
-function mainThreadStatus(){return {transport:'mono_runtime_invoke',main_thread_id:targetMainThread,callbacks:mainThreadCallbacks};}
+const mainThreadGate=Memory.alloc(4);mainThreadGate.writeU32(0);
+let mainThreadNativeModule=null,mainThreadForward=null;
+function armMainThreadCallback(){mainThreadGate.writeU32(1);}
+function disarmMainThreadCallback(){mainThreadGate.writeU32(0);}
+function mainThreadStatus(){return {transport:'mono_runtime_invoke',dispatch:'native-demand',main_thread_id:targetMainThread,callbacks:mainThreadCallbacks,armed:mainThreadGate.readU32()===1};}
 function installMainThreadCallback(callback){
- return Interceptor.attach(mono.getExportByName('mono_runtime_invoke'),{onLeave(){
-  // The Unity window owner is selected by the host, never the first thread
-  // which happens to call Mono (it could be a loading or network thread).
-  if(Process.getCurrentThreadId()!==targetMainThread||bridgeRunning)return;
+ mainThreadForward=new NativeCallback(()=>{
+  disarmMainThreadCallback();
+  if(bridgeRunning)return;
   mainThreadCallbacks++;bridgeRunning=true;
   try{callback();}finally{bridgeRunning=false;}
- }});
+ },'void',[]);
+ // An idle subscription never enters JS, even on a hot native boundary.
+ // Only the one verified window thread can consume a queued request.
+ // Mutable state is external: CModule's own data mapping is read-only.
+ mainThreadNativeModule=new CModule(`
+ extern volatile unsigned int armed;
+ extern unsigned int current_thread_id(void);
+ extern void dispatch(void);
+ void on_leave(void *context){
+  if(armed==0)return;
+  if(current_thread_id()!=${targetMainThread})return;
+  armed=0;dispatch();
+ }`,{armed:mainThreadGate,
+ current_thread_id:Process.getModuleByName('kernel32.dll').getExportByName('GetCurrentThreadId'),
+ dispatch:mainThreadForward});
+ return Interceptor.attach(mono.getExportByName('mono_runtime_invoke'),{onLeave:mainThreadNativeModule.on_leave});
 }
 '''
 
