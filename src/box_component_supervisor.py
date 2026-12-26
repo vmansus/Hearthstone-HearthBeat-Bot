@@ -1,11 +1,13 @@
 """Keep only this worker's recommendation collector alive."""
 from pathlib import Path
 import subprocess
+import time
 from threading import Event,Thread
+from src.collector_connection import ConnectionRecovery,connection_notice
 
 
 class CollectorSupervisor:
-    def __init__(self,command,log_path,notify=print,spawn=subprocess.Popen):
+    def __init__(self,command,log_path,notify=print,spawn=subprocess.Popen,clock=time.monotonic):
         self.command=command
         self.log_path=Path(log_path)
         self.notify=notify
@@ -13,15 +15,28 @@ class CollectorSupervisor:
         self.process=None
         self.stopped=Event()
         self.thread=None
+        self.clock=clock
+        self.retry=ConnectionRecovery(roots=[])
+        self.started_at=0
 
     def tick(self):
         if self.stopped.is_set():return
-        if self.process is not None and self.process.poll() is None:return
+        now=self.clock()
+        if self.process is not None and self.process.poll() is None:
+            if now-self.started_at>=10:self.retry.connected()
+            return
         if self.process is not None:
-            self.notify(f'盒子采集器退出（代码 {self.process.returncode}），正在恢复采集连接。')
-        with self.log_path.open('a',encoding='utf8') as stream:
-            self.process=self.spawn(self.command,stdin=subprocess.PIPE,stdout=stream,
-                stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            status=self.retry.failure(RuntimeError(f'采集器退出（代码 {self.process.returncode}）'),now)
+            self.process=None
+            self.notify(connection_notice(status))
+        if not self.retry.ready(now):return
+        try:
+            with self.log_path.open('a',encoding='utf8') as stream:
+                self.process=self.spawn(self.command,stdin=subprocess.PIPE,stdout=stream,
+                    stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            self.started_at=now
+        except OSError as exc:
+            self.notify(connection_notice(self.retry.failure(exc,now)))
 
     def start_monitor(self):
         def watch():
