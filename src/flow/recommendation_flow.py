@@ -280,8 +280,8 @@ class RecommendationFlow:
                                    self.clock())
             return FlowStepResult(FlowStepStatus.OBSERVE, "waiting_result")
         except Exception as exc:
-            if type(exc).__name__=='BoxDataUnavailable' and str(exc)=='component_transport_disconnected':
-                return FlowStepResult(FlowStepStatus.OBSERVE,'component_transport_disconnected')
+            if type(exc).__name__=='BoxDataUnavailable' and str(exc) in ('component_transport_disconnected','component_transport_blocked'):
+                return FlowStepResult(FlowStepStatus.OBSERVE,str(exc))
             if (type(exc).__name__ == 'BoxDataUnavailable'
                     and str(exc) in ('component_option_mismatch','waiting_component_packet',
                                      'component_mulligan_finished','component_match_mismatch',

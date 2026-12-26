@@ -231,6 +231,14 @@ class BoxComponentCapture:
         if (health and health.get('game_pid')==self.game_pid
                 and time.time()-health.get('updated_at',0)<4
                 and not health.get('connected')):
+            from src.collector_connection import connection_notice
+            status=health.get('connection',{})
+            signature=(status.get('state'),status.get('code'),status.get('attempts'))
+            if status.get('message') and signature!=getattr(self,'_connection_notice',None):
+                print(connection_notice(status),flush=True)
+                self._connection_notice=signature
+            if status.get('state')=='blocked':
+                raise BoxDataUnavailable('component_transport_blocked')
             raise BoxDataUnavailable('component_transport_disconnected')
         try:
             packet = read_packet(self.path)

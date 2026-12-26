@@ -185,6 +185,8 @@ def main(box_pid, game_pid, log_root, output, history=None, duration=None):
             print('box_component_read_error:'+type(exc).__name__+':'+str(exc),flush=True)
 
     connection_generation=0
+    from src.collector_connection import ConnectionRecovery,connection_notice
+    connection=ConnectionRecovery()
 
     def detached(generation,*details):
         if generation!=connection_generation:return
@@ -199,9 +201,10 @@ def main(box_pid, game_pid, log_root, output, history=None, duration=None):
     next_recovery=0
     try:
         while not stopped.is_set() and (duration is None or time.monotonic()-started<duration):
-            if session is None or reconnect.is_set() or time.monotonic()-heartbeat[0]>4:
+            needs_connection = session is None or reconnect.is_set() or time.monotonic()-heartbeat[0]>4
+            if needs_connection and connection.ready(time.monotonic()):
                 connection_generation+=1
-                health['connected']=False
+                health.update(connected=False,callbacks=0)
                 if session is not None:
                     try:session.detach()
                     except Exception:pass
@@ -219,10 +222,15 @@ def main(box_pid, game_pid, log_root, output, history=None, duration=None):
                     script.on('destroyed',lambda g=generation:detached(g,'script_destroyed'))
                     heartbeat[0]=time.monotonic()
                     script.load()
+                    if reconnect.is_set():
+                        raise RuntimeError('box_callback_hooks_unavailable_or_detached')
                 except Exception as exc:
-                    print('box_component_connect_error:'+type(exc).__name__+':'+str(exc),flush=True)
+                    health['connected']=False
+                    status=connection.failure(exc,time.monotonic())
+                    print('box_component_connect_error:'+connection_notice(status),flush=True)
                     reconnect.set()
-                    time.sleep(.25)
+            elif not needs_connection and health.get('connected') and health.get('callbacks',0)>0:
+                connection.connected()
             if restarter is not None:restarter.maintain()
             if time.monotonic()>=next_recovery:
                 next_recovery=time.monotonic()+1
@@ -232,7 +240,8 @@ def main(box_pid, game_pid, log_root, output, history=None, duration=None):
                     match=matches.snapshot()
                     if (request.get('state')=='cancelled' and request.get('game_pid')==int(game_pid)
                             and 0<=time.time()-request.get('updated_at',0)<4):recovery.recovered()
-                    if restarter is not None and recovery.reserve(request,match,client_health):
+                    if (not connection.blocked and health.get('connected')
+                            and restarter is not None and recovery.reserve(request,match,client_health)):
                         print('推荐持续缺失，正在后台重启绑定的炉石盒子并恢复采集。',flush=True)
                         health_writer.publish(dict(health,updated_at=time.time(),game_pid=int(game_pid),
                             recovery=dict(state=recovery.status,error=None,last_at=recovery.last_at)))
@@ -255,6 +264,7 @@ def main(box_pid, game_pid, log_root, output, history=None, duration=None):
             for bg_publisher in bg_publishers.values():bg_publisher.flush()
             if time.monotonic()>=next_health:
                 health_writer.publish(dict(health,updated_at=time.time(),game_pid=int(game_pid),
+                    connection=dict(connection.status),
                     recovery=dict(state=recovery.status,error=recovery.error,last_at=recovery.last_at)))
                 next_health=time.monotonic()+1
             time.sleep(.05)
