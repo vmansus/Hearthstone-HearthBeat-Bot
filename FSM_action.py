@@ -951,6 +951,7 @@ def run_automatic_battle_step():
             "waiting_result": "等待游戏确认上一动作。",
             "waiting_box_option": "等待盒子更新当前可操作选项。",
             "component_transport_disconnected": "盒子采集连接已断开，正在重新连接；尚未提交出牌。",
+            "component_transport_blocked": "盒子采集自动重连已暂停，请查看上方错误原因；尚未提交出牌。",
             "component_source_not_ready": "推荐卡牌身份或位置尚未与游戏同步，等待客户端完成更新。",
             "client_animation_pending": "等待游戏完成当前动画任务，尚未提交下一动作。",
         }
