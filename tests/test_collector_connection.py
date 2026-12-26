@@ -6,6 +6,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from unittest.mock import Mock
 
 from src.collector_connection import ConnectionRecovery, connection_notice
 from src.component_packet_store import read_packet
@@ -120,6 +121,26 @@ class CollectorConnectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(BoxDataUnavailable,'component_transport_blocked'):
                     capture._capture()
         self.assertEqual(output.getvalue().count('自动重连已暂停'),1)
+
+    def test_script_load_failure_detaches_session_and_ignores_late_ready(self):
+        from src.box_component_collector import main
+        script=Mock();script.create_script=None
+        callbacks={}
+        script.on.side_effect=lambda event,callback: callbacks.update({event:callback})
+        script.load.side_effect=RuntimeError('load failed')
+        session=Mock();session.create_script.return_value=script
+        session.detach.side_effect=lambda: callbacks['message'](
+            dict(type='send',payload=dict(event='ready',hooks=5)),None)
+        with tempfile.TemporaryDirectory() as directory:
+            target=Path(directory)/'packet.json'
+            with patch('sys.stdin',StringIO('')),patch('frida.attach',return_value=session), \
+                 patch('src.box_component_collector.resolve_box_process',return_value=(1,Path('box.exe'))), \
+                 patch('src.box_recovery.BoundBoxRestarter'), \
+                 patch('src.game_state.displayed_match.DisplayedMatchReader.snapshot',return_value=SimpleNamespace(match_id='m')), \
+                 redirect_stdout(StringIO()):
+                main(1,2,directory,target,duration=.15)
+            session.detach.assert_called_once()
+            self.assertFalse(read_packet(target.with_suffix('.health.json'))['connected'])
 
 
 if __name__=='__main__': unittest.main()

@@ -225,6 +225,11 @@ def main(box_pid, game_pid, log_root, output, history=None, duration=None):
                     if reconnect.is_set():
                         raise RuntimeError('box_callback_hooks_unavailable_or_detached')
                 except Exception as exc:
+                    connection_generation+=1
+                    if session is not None:
+                        try:session.detach()
+                        except Exception:pass
+                    session=None
                     health['connected']=False
                     status=connection.failure(exc,time.monotonic())
                     print('box_component_connect_error:'+connection_notice(status),flush=True)
