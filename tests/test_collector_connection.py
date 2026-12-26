@@ -79,6 +79,15 @@ class CollectorConnectionTests(unittest.TestCase):
         status=recovery.failure(OSError(errno.ENOSPC,'full'),0)
         self.assertEqual(status['code'],'disk_full');self.assertFalse(recovery.ready(9999))
         self.assertIn('磁盘空间不足',connection_notice(status))
+        wrapped=ConnectionRecovery([]).failure(PermissionDeniedError('No space left on device'),0)
+        self.assertEqual(wrapped['state'],'blocked');self.assertEqual(wrapped['code'],'disk_full')
+
+    def test_failed_path_inspection_does_not_restart_collector(self):
+        recovery=ConnectionRecovery([])
+        with patch.object(recovery,'_cache',side_effect=PermissionError('inspection denied')):
+            status=recovery.failure(PermissionDeniedError('denied'),0)
+        self.assertEqual(status['state'],'backoff')
+        self.assertEqual(recovery.attempts,1)
 
     def test_collector_keeps_health_alive_while_backing_off(self):
         from src.box_component_collector import main

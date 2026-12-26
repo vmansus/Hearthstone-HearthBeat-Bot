@@ -51,7 +51,12 @@ class ConnectionRecovery:
         message = '盒子采集连接失败'
         recovery_error = None
         backup = None
-        cache = self._cache(error)
+        try:
+            cache = self._cache(error)
+        except OSError:
+            # A failed path/ACL inspection must not crash the collector and
+            # let its supervisor defeat the retry budget by respawning it.
+            cache = None
         if cache is not None:
             code = 'helper_cache_conflict'
             message = '采集辅助文件缓存冲突，Windows 拒绝替换正在使用的文件'
@@ -69,8 +74,10 @@ class ConnectionRecovery:
                 except OSError as exc:
                     self.blocked = True
                     recovery_error = f'无法移开缓存（{type(exc).__name__}）；请在任务停止后检查目录权限或文件占用'
-        if isinstance(error, OSError) and (error.errno == errno.ENOSPC
-                                          or getattr(error, 'winerror', None) == 112):
+        if ((isinstance(error, OSError) and (error.errno == errno.ENOSPC
+                                            or getattr(error, 'winerror', None) == 112))
+                or any(text in str(error).lower() for text in
+                       ('no space left on device', 'not enough space on the disk'))):
             code = 'disk_full'
             message = '磁盘空间不足，无法启动盒子采集器；请清理空间后重新启动自动任务'
             self.blocked = True
