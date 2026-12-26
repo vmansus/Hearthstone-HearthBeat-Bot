@@ -38,10 +38,13 @@ class ConnectionRecovery:
         if not match:
             return None
         cache = Path(match[1]).parent
-        if (cache.parent.resolve() not in self.roots
-                or not re.fullmatch(r'frida-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{16}', cache.name)
-                or cache.is_symlink() or cache.is_junction()
-                or cache.resolve() != cache or not cache.is_dir()):
+        if (not re.fullmatch(r'frida-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{16}', cache.name)
+                or cache.is_symlink() or cache.is_junction()):
+            return None
+        # GetTempPath may return an 8.3 alias (RUNNER~1). Compare canonical
+        # parents on both sides, then mutate only the canonical direct child.
+        cache = cache.resolve()
+        if cache.parent not in self.roots or not cache.is_dir():
             return None
         return cache
 

@@ -53,6 +53,18 @@ class CollectorConnectionTests(unittest.TestCase):
             recovery.failure(conflict(ordinary),2)
             self.assertTrue(ordinary.exists())
 
+    def test_equivalent_temporary_root_alias_is_canonicalized_before_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'alias').mkdir()
+            cache=root/'frida-17.30.1-0123456789abcdef';cache.mkdir()
+            alias=root/'alias'/'..'/cache.name
+            recovery=ConnectionRecovery([root.resolve()])
+            status=recovery.failure(conflict(alias),0)
+            self.assertEqual(status['code'],'helper_cache_conflict')
+            self.assertEqual(status['state'],'backoff')
+            self.assertTrue(Path(status['preserved_cache']).is_dir())
+            self.assertFalse(cache.exists())
+
     def test_failed_quarantine_blocks_without_repeated_renames(self):
         with tempfile.TemporaryDirectory() as directory:
             cache=Path(directory)/'frida-17.30.1-0123456789abcdef';cache.mkdir()
