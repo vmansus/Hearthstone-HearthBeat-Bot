@@ -390,6 +390,13 @@ def replace_starting_card(card_index, hand_card_num):
     left_click(STARTING_CARD_X[hand_card_num][card_index], 500)
 
 
+def mulligan_status():
+    if message_input is None:
+        return None
+    from src.client_session_tools import bound_game_info
+    return bound_game_info() or {}
+
+
 def mulligan_ui_ready():
     if message_input is None:
         return True

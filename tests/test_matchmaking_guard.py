@@ -77,6 +77,16 @@ class MatchmakingGuardTests(unittest.TestCase):
             self.assertEqual(self.ns['ChoosingHeroAction'](),6)
         guard.assert_not_called();self.click.run_hearthstone_action.assert_not_called()
 
+    def test_season_dialog_blocks_matching_and_resumes_after_dismissal(self):
+        for block in ('season_dialog','stale_season_dialog','dialog_loading'):
+            self.scene.return_value=dict(scene='TOURNAMENT',input_block=block)
+            with patch('src.special_validation_plan.ensure_validation_queue') as guard:
+                self.assertEqual(self.ns['ChoosingHeroAction'](),5)
+            guard.assert_not_called()
+        self.click.run_hearthstone_action.assert_not_called()
+        self.scene.return_value=dict(scene='TOURNAMENT')
+        self.test_confirmed_deck_and_casual_can_queue()
+
     def test_ended_game_adoption_reaches_result_phase_without_queue_input(self):
         self.scene.return_value=dict(scene='GAMEPLAY',mulligan_active=None)
         path=Path(__file__).resolve().parents[1]/'FSM_action.py'

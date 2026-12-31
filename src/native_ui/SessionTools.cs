@@ -115,6 +115,7 @@ namespace EmberArk.UiRead {
                 var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));var picker=One("DeckPickerTrayDisplay");
                 var result=new Dictionary<string,object>{{"operation",operation},{"confirmed",false},{"scene",scene}};
                 if(scene!="TOURNAMENT"||picker==null||Convert.ToBoolean(Call(One("GameMgr"),"IsFindingGame")))return Json(result);
+                if(BlockLobbyInput(result))return Json(result);
                 var options=Find("Options");var method=picker.GetType().GetMethod("SwitchFormatTypeAndRankedPlayMode",F);
                 if(method==null)throw new MissingMethodException("SwitchFormatTypeAndRankedPlayMode");
                 if(Convert.ToBoolean(Call(options,"GetInRankedPlayMode"))!=expectedRanked||Convert.ToString(Get(picker,"m_visualsFormatType"))!=expectedVisuals)
@@ -139,6 +140,7 @@ namespace EmberArk.UiRead {
                 var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
                 var result=new Dictionary<string,object>{{"operation","enter_constructed"},{"scene",scene},{"submitted",false}};
                 if(scene!="HUB")return Json(result);
+                if(BlockLobbyInput(result))return Json(result);
                 if(TryRewardScroll(result))return Json(result);
                 var hub=Call(One("SceneMgr"),"GetScene");var type=Find("Hub");
                 if(type==null||hub==null||!type.IsInstanceOfType(hub))throw new InvalidOperationException("hub_scene_unavailable");
@@ -163,14 +165,61 @@ namespace EmberArk.UiRead {
             }catch(Exception error){result["error"]=error.GetBaseException().Message;}
             return Json(result);
         }
+        // A destroyed Unity object can still have a managed reference. Never
+        // dereference its gameObject or try to clear the client's input flags.
+        static bool DestroyedView(object view){
+            var unity=Find("UnityEngine.Object");
+            return view!=null && unity!=null && unity.IsInstanceOfType(view)
+                && Call(unity,"op_Implicit",view) is bool alive && !alive;
+        }
+        static string DialogBlock(){
+            var dialogs=One("DialogManager");
+            var dialog=Get(dialogs,"m_currentDialog");
+            if(dialog!=null && DestroyedView(dialog)){
+                if(Get(One("UniversalInputManager"),"m_gameDialogActive") is bool locked && locked)
+                    return dialog.GetType().Name=="SeasonEndDialog"?"stale_season_dialog":"stale_game_dialog";
+            }else if(dialog!=null){
+                return dialog.GetType().Name=="SeasonEndDialog"?"season_dialog":"dialog_active";
+            }
+            if(Get(dialogs,"m_loadingDialog") is bool loading && loading)return "dialog_loading";
+            return null;
+        }
+        static bool BlockLobbyInput(Dictionary<string,object> result){
+            var reason=DialogBlock();
+            if(reason==null && Call(One("DialogManager"),"WaitingToShowSeasonEndDialog") is bool waiting && waiting)
+                reason="season_dialog";
+            if(reason==null)return false;
+            result["input_block"]=reason;
+            return true;
+        }
+        static object MulliganMarks(object manager){
+            var cards=Call(manager,"GetStartingCards") as IList;
+            var flags=Get(manager,"m_handCardsMarkedForReplace") as bool[];
+            if(cards==null || flags==null || cards.Count<3 || cards.Count>5)return null;
+            var marks=new Dictionary<string,object>();
+            for(int i=0;i<cards.Count;i++){
+                var entity=Call(cards[i],"GetEntity");
+                if(Convert.ToString(Call(entity,"GetCardId"))=="GAME_005")continue;
+                string id=Convert.ToString(Call(entity,"GetEntityId"));
+                if(String.IsNullOrEmpty(id)||marks.ContainsKey(id)||i>=flags.Length)return null;
+                marks.Add(id,flags[i]);
+            }
+            return marks;
+        }
         public static string GameInfo(){
             var game=One("GameMgr");var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
             object local=null,mulligan=null;
             if(scene=="GAMEPLAY")try{local=Call(One("GameState"),"GetFriendlyPlayerId");mulligan=Call(One("MulliganManager"),"IsMulliganActive");}catch{}
-            return Json(new Dictionary<string,object>{{"operation","game_info"},{"game_type",Convert.ToString(Call(game,"GetGameType"))},{"scene",scene},
+            var result=new Dictionary<string,object>{{"operation","game_info"},{"game_type",Convert.ToString(Call(game,"GetGameType"))},{"scene",scene},
                 {"format",Convert.ToString(Call(Find("Options"),"GetFormatType"))},{"ranked_setting",Convert.ToBoolean(Call(Find("Options"),"GetInRankedPlayMode"))},
                 {"finding_game",Convert.ToBoolean(Call(game,"IsFindingGame"))},{"find_game_state",Convert.ToString(Call(game,"GetFindGameState"))},
-                {"local_player_id",local},{"mulligan_active",mulligan}});
+                {"local_player_id",local},{"mulligan_active",mulligan}};
+            if(scene=="GAMEPLAY"){
+                result["input_block"]=DialogBlock();
+                if(mulligan is bool active && active && result["input_block"]==null)
+                    result["mulligan_marks"]=MulliganMarks(One("MulliganManager"));
+            }else if(scene=="TOURNAMENT"||scene=="HUB")BlockLobbyInput(result);
+            return Json(result);
         }
         public static string StartCasual(string deck){return StartQueue(deck,"VFT_CASUAL",false,"start_casual");}
         public static string StartWildRanked(string deck){return StartQueue(deck,"VFT_WILD",true,"start_wild_ranked");}
@@ -180,6 +229,7 @@ namespace EmberArk.UiRead {
                 var picker=One("DeckPickerTrayDisplay");var game=One("GameMgr");var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
                 var result=new Dictionary<string,object>{{"operation",operation},{"handled",false},{"scene",scene}};
                 if(scene!="TOURNAMENT"||picker==null||Convert.ToBoolean(Call(game,"IsFindingGame")))return Json(result);
+                if(BlockLobbyInput(result))return Json(result);
                 if(!(Call(Find("Options"),"GetInRankedPlayMode") is bool ranked)||ranked!=expectedRanked||Convert.ToString(Get(picker,"m_visualsFormatType"))!=expectedVisuals)return Json(result);
                 if(Convert.ToString(Call(picker,"GetSelectedDeckID"))!=expectedDeck||!Convert.ToBoolean(Call(Get(picker,"m_playButton"),"IsEnabled")))return Json(result);
                 Call(picker,"OnPlayGameButtonReleased",(object)null);result["handled"]=true;result["finding_game"]=Call(game,"IsFindingGame");return Json(result);
@@ -396,6 +446,14 @@ namespace EmberArk.UiRead {
         static bool TryResultDialog(Dictionary<string,object> result){
             var dialogs=One("DialogManager");
             var dialog=Get(dialogs,"m_currentDialog");
+            if(DestroyedView(dialog)){
+                if(Get(One("UniversalInputManager"),"m_gameDialogActive") is bool locked && locked){
+                    result["stage"]="stale_game_dialog";result["dialog_type"]=dialog.GetType().Name;
+                    result["ready"]=false;result["click_required"]=false;
+                    return true;
+                }
+                dialog=null;
+            }
             if(!Active(dialog)){
                 // Requests can remain queued until the result screen closes.
                 // Only an actual load or an outgoing view blocks its parent.

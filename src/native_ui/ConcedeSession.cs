@@ -23,6 +23,11 @@ namespace EmberArk.UiRead {
     if(command=="status")return Json(result);
     if(command=="prepare"&&shown)return Json(result);
     var dialog=Get(One("DialogManager"),"m_currentDialog");
+    if(DestroyedView(dialog)){
+     var reason=DialogBlock();
+     if(reason!=null){result["reason"]=reason;return Json(result);}
+     dialog=null;
+    }
     if(dialog!=null&&Convert.ToBoolean(Get(Get(dialog,"gameObject"),"activeInHierarchy"))){
      if(command=="prepare"){result["reason"]="dialog_active";return Json(result);}
      var info=Call(dialog,"GetInfo");var callback=Get(info,"m_responseCallback") as Delegate;

@@ -58,6 +58,26 @@ public class ResultChild {
  public int calls;
  public void OnClick(UIEvent e){if(e==null)throw new Exception("missing event");calls++;}
 }
+public class UniversalInputManager {
+ public static UniversalInputManager instance=new UniversalInputManager();
+ public static UniversalInputManager Get()=>instance;
+ public bool m_gameDialogActive;
+}
+public class SeasonEndDialog:UnityEngine.Object {
+ public GameObject gameObject=>alive?new GameObject():throw new Exception("destroyed dialog was read");
+}
+public class MulliganManager {
+ public class Card {
+  public int id;
+  public Card GetEntity()=>this;
+  public int GetEntityId()=>id;
+  public string GetCardId()=>id==5?"GAME_005":"real";
+ }
+ public static MulliganManager Get()=>new MulliganManager();
+ public bool IsMulliganActive()=>true;
+ public bool[] m_handCardsMarkedForReplace={true,false,true,false};
+ public List<Card> GetStartingCards()=>new List<Card>{new Card{id=1},new Card{id=2},new Card{id=3},new Card{id=4},new Card{id=5}};
+}
 public class DialogManager {
  public static DialogManager instance=new DialogManager();
  public static DialogManager Get()=>instance;
@@ -106,7 +126,11 @@ public class Widget {
 }
 namespace UnityEngine {
  public class Collider {public bool enabled=true;}
- public class Object { public static object[] views=new object[0]; public static object[] FindObjectsOfType(Type type)=>views; }
+ public class Object {
+  public bool alive=true;
+  public static implicit operator bool(Object obj)=>obj!=null && obj.alive;
+  public static object[] views=new object[0]; public static object[] FindObjectsOfType(Type type)=>views;
+ }
 }
 namespace Hearthstone.Progression {
  public class RewardScroll {
@@ -216,6 +240,24 @@ public class Program {
   screen.m_currentlyShowingReward=null;
   SessionTools.ContinueEndGame();Check(screen.exits==3,"clicked underlying page on reward exit");
  }
+ static void CheckSeasonDialog(){
+  var d=new SeasonEndDialog();
+  DialogManager.instance.m_currentDialog=d;
+  UniversalInputManager.instance.m_gameDialogActive=true;
+  SceneMgr.mode="HUB";
+  Check(SessionTools.EnterConstructed().Contains("season_dialog"),"entered lobby with active season dialog");
+  d.alive=false;
+  Check(SessionTools.EnterConstructed().Contains("stale_season_dialog"),"missed stale lobby dialog");
+  SceneMgr.mode="GAMEPLAY";
+  Check(SessionTools.ResultDialogStatus().Contains("stale_game_dialog"),"read destroyed object during status");
+  Check(SessionTools.ContinueEndGame().Contains("stale_game_dialog"),"clicked through stale dialog");
+  UniversalInputManager.instance.m_gameDialogActive=false;
+  Check(SessionTools.ResultDialogStatus().Contains("\"dialog_present\":false"),"released dialog continued blocking");
+  DialogManager.instance.m_currentDialog=null;
+  var marks=typeof(SessionTools).GetMethod("MulliganMarks",BindingFlags.Static|BindingFlags.NonPublic);
+  var flags=(Dictionary<string,object>)marks.Invoke(null,new object[]{MulliganManager.Get()});
+  Check(flags.Count==4 && (bool)flags["1"] && !(bool)flags["2"] && (bool)flags["3"] && !flags.ContainsKey("5"),"wrong hand marks");
+ }
  static void CheckNotice(){
   DialogManager.instance.m_loadingDialog=true;
   Check(SessionTools.ContinueEndGame().Contains("dialog_transition"),"clicked while loading a dialog");
@@ -286,6 +328,7 @@ public class Program {
   CheckPrompt();
   CheckPassiveReward();
   CheckNotice();
+  CheckSeasonDialog();
   SceneMgr.mode="HUB";Check(SessionTools.StartupState().Contains("HUB"),"lobby readiness depended on match/options state");
   SceneMgr.mode="TOURNAMENT";Check(SessionTools.StartupState().Contains("TOURNAMENT"),"deck scene not recognised");
   SceneMgr.mode="GAMEPLAY";Check(SessionTools.StartupState().Contains("GT_RANKED"),"live game type missing");

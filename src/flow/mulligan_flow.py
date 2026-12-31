@@ -32,19 +32,45 @@ class MulliganFlow:
             action_context = nullcontext
         self.action_context = action_context
         self.pending = None
+        # One flow per CREATE_GAME. Returning to the FSM must not replenish
+        # input budgets or toggle the same starting cards back off.
+        self.selection_attempts = {}
+        self.confirm_attempts = 0
+        self.awaiting_receipt = False
+
+    def _marks(self, state, count):
+        read = getattr(self.executor, 'mulligan_status', None)
+        info = read() if read else None
+        if info is None:
+            return None, None
+        if info.get('input_block'):
+            return None, info['input_block']
+        flags = info.get('mulligan_marks')
+        ids = [str(getattr(card,'entity_id',None)) for card in state.my_hand_cards[:count]]
+        if (info.get('scene')!='GAMEPLAY' or info.get('mulligan_active') is not True
+                or not isinstance(flags,dict) or len(set(ids))!=count or set(ids)!=set(flags)
+                or any(type(flag) is not bool for flag in flags.values())):
+            return None, 'mulligan_marks_unavailable'
+        return {i for i,identity in enumerate(ids) if flags[identity]}, None
 
     def verify_pending(self, state):
         if self.pending is None:
             return None
         selected, removed_ids = self.pending
         hand_ids = {getattr(card,'entity_id',None) for card in state.my_hand_cards}
-        if removed_ids and removed_ids.isdisjoint(hand_ids):
+        if (removed_ids and len(hand_ids)>=3 and None not in hand_ids and removed_ids.isdisjoint(hand_ids)
+                and (state.game_num_turns_in_play>0 or state.mulligan_state in ('WAITING','DEALING','DONE'))):
+            self.pending = None
+            return MulliganResult(MulliganStatus.CONFIRMED,selected)
+        if not selected and getattr(state,'mulligan_state',None) in ('WAITING','DEALING','DONE'):
             self.pending = None
             return MulliganResult(MulliganStatus.CONFIRMED,selected)
         if state.game_num_turns_in_play > 0:
             self.pending = None
             return MulliganResult(MulliganStatus.CONCEDE,selected,
-                                  'selected_cards_still_in_hand')
+                                  'selected_cards_still_in_hand' if selected else 'confirmation_not_observed')
+        if self.awaiting_receipt and state.mulligan_state=='INPUT':
+            return MulliganResult(MulliganStatus.PENDING,selected,'confirmation_not_observed')
         return MulliganResult(MulliganStatus.PENDING,selected,
                               'waiting_replacement_entities')
 
@@ -57,6 +83,8 @@ class MulliganFlow:
             if getattr(initial,'mulligan_state','INPUT') != 'INPUT':
                 return MulliganResult(MulliganStatus.PENDING,
                                       diagnostics='mulligan_already_submitted')
+            if self.confirm_attempts>=4:
+                return MulliganResult(MulliganStatus.PENDING,diagnostics='confirmation_not_observed')
             if (hasattr(self.executor,'mulligan_ui_ready')
                     and not self.executor.mulligan_ui_ready()):
                 return MulliganResult(MulliganStatus.PENDING,
@@ -75,6 +103,7 @@ class MulliganFlow:
                 return MulliganResult(MulliganStatus.CONCEDE,
                                       diagnostics="revision_changed")
             if (getattr(fresh, "is_end", False)
+                    or getattr(fresh, "mulligan_state", "INPUT")!="INPUT"
                     or getattr(fresh, "game_num_turns_in_play", 0) != 0):
                 return MulliganResult(MulliganStatus.CONCEDE,
                                       diagnostics="mulligan_stage_changed")
@@ -93,14 +122,50 @@ class MulliganFlow:
                                       diagnostics="mulligan_slot_invalid")
             selected_entity_ids = {getattr(fresh.my_hand_cards[index],
                                            'entity_id',None) for index in selected}
+            if None in selected_entity_ids:
+                return MulliganResult(MulliganStatus.PENDING,diagnostics='mulligan_marks_unavailable')
+            marked,reason = self._marks(fresh,clickable_count)
+            if reason:
+                return MulliganResult(MulliganStatus.PENDING,diagnostics=reason)
+            wanted=set(selected)
+            if marked is not None and marked-wanted:
+                return MulliganResult(MulliganStatus.PENDING,diagnostics='mulligan_marks_unconfirmed')
             with self.action_context():
-                input_started = True
                 for index in selected:
+                    if marked is not None and index in marked:
+                        continue
+                    if self.stopped():
+                        return MulliganResult(MulliganStatus.CONCEDE,diagnostics='stopped')
+                    attempts=self.selection_attempts.get(index,0)
+                    if attempts >= (1 if marked is None else 3):
+                        return MulliganResult(MulliganStatus.PENDING,diagnostics='mulligan_marks_unconfirmed')
+                    self.selection_attempts[index]=attempts+1
+                    input_started = True
                     self.executor.replace_starting_card(index, count)
-                for attempt in range(4):
+                    if marked is not None:
+                        for _ in range(4):
+                            self.sleep(.05)
+                            marked,reason=self._marks(fresh,clickable_count)
+                            if reason:
+                                return MulliganResult(MulliganStatus.PENDING,diagnostics=reason)
+                            if index in marked:
+                                break
+                        if index not in marked or marked-wanted:
+                            return MulliganResult(MulliganStatus.PENDING,diagnostics='mulligan_marks_unconfirmed')
+                while self.confirm_attempts<4:
                     if self.stopped():
                         return MulliganResult(MulliganStatus.CONCEDE,
                                               diagnostics="stopped")
+                    if marked is not None:
+                        current,reason=self._marks(fresh,clickable_count)
+                        if reason or current!=wanted:
+                            return MulliganResult(MulliganStatus.PENDING,diagnostics=reason or 'mulligan_marks_unconfirmed')
+                    if self.confirm_attempts and hasattr(self.executor,'mulligan_ui_ready') and not self.executor.mulligan_ui_ready():
+                        self.pending=selected,selected_entity_ids
+                        self.awaiting_receipt=True
+                        return MulliganResult(MulliganStatus.PENDING,diagnostics='mulligan_ui_not_ready')
+                    self.confirm_attempts+=1
+                    input_started=True
                     self.executor.commit_choose_card()
                     for _ in range(4):
                         self.sleep(0.15)
@@ -108,20 +173,14 @@ class MulliganFlow:
                         if (observed.game_num_turns_in_play > 0
                                 or observed.mulligan_state in
                                 ("WAITING", "DEALING", "DONE")):
-                            if selected:
-                                removed_ids = selected_entity_ids
-                                if None in removed_ids:
-                                    return MulliganResult(MulliganStatus.CONCEDE,
-                                                          diagnostics='missing_entity_identity')
-                                self.pending = selected, removed_ids
-                                return self.verify_pending(observed)
-                            return MulliganResult(MulliganStatus.CONFIRMED,
-                                                  selected)
+                            self.pending = selected, selected_entity_ids
+                            return self.verify_pending(observed)
                         if getattr(observed, "is_end", False):
                             return MulliganResult(MulliganStatus.CONCEDE,
                                                   diagnostics="match_ended")
-            return MulliganResult(MulliganStatus.CONCEDE,
-                                  diagnostics="confirmation_not_observed")
+            self.awaiting_receipt=True
+            self.pending=selected,selected_entity_ids
+            return MulliganResult(MulliganStatus.PENDING,selected,"confirmation_not_observed")
         except Exception as exc:
             if input_started:
                 try:
