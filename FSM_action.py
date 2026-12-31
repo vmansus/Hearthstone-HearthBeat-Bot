@@ -486,6 +486,11 @@ def ChoosingHeroAction():
             info_print('客户端已进入对局，恢复换牌、对战或结算处理；未重复匹配。')
             return FSM_CHOOSING_CARD
         if native.get('finding_game') is True:return FSM_MATCHING
+        if native.get('input_block'):
+            from src.client_session_tools import input_block_message
+            _report_automation_diagnostic(native['input_block'],'未开始匹配。'+input_block_message(native['input_block']))
+            time.sleep(1)
+            return FSM_CHOOSING_HERO
         if native.get('scene')=='HUB':return FSM_MAIN_MENU
         if native.get('scene')!='TOURNAMENT':
             _report_automation_diagnostic('chooser_scene_not_ready','当前不是套牌页面，正在重新识别客户端场景。')
@@ -600,7 +605,9 @@ def ChoosingCardAction():
             verified = auto_mulligan_flow.verify_pending(snapshot)
             if verified.status == MulliganStatus.CONFIRMED:
                 mulligan_submitted = True
-                info_print(f'已确认替换的起手牌离开手牌：{verified.selected_zero_based_slots}')
+                info_print(f'已确认替换的起手牌离开手牌：{verified.selected_zero_based_slots}' if verified.selected_zero_based_slots else '已确认保留全部起手牌。')
+            elif verified.diagnostics=='confirmation_not_observed':
+                warn_print('未收到保留全部起手牌的确认，已进入正常回合。')
             else:
                 warn_print('换牌未生效：请求替换的卡牌仍在手牌中。')
         return FSM_BATTLING
@@ -629,19 +636,25 @@ def ChoosingCardAction():
             info_print(f"盒子换牌动作已提交：{result.selected_zero_based_slots}")
             return wait_until_battle_starts()
         if result.status == MulliganStatus.PENDING:
-            message = ('等待起手牌动画结束和确认按钮出现。'
-                       if result.diagnostics == 'mulligan_ui_not_ready'
-                       else '等待盒子更新当前换牌推荐。'
-                       if result.diagnostics == 'waiting_mulligan_recommendation'
-                       else '换牌确认已发送，等待游戏实际换牌；尚未确认成功。')
+            from src.client_session_tools import input_block_message
+            message = {
+                'mulligan_ui_not_ready':'等待起手牌动画结束和确认按钮出现。',
+                'waiting_mulligan_recommendation':'等待盒子更新当前换牌推荐。',
+                'waiting_replacement_entities':'等待游戏实际换牌，尚未确认成功。',
+                'mulligan_already_submitted':'等待换牌阶段结束。',
+                'confirmation_not_observed':'换牌确认未获回执，已停止重复点击，请检查游戏窗口。',
+                'mulligan_marks_unavailable':'等待客户端同步起手牌和换牌标记。',
+                'mulligan_marks_unconfirmed':'换牌标记与推荐不符，未点击确认，请检查起手牌。',
+            }.get(result.diagnostics,input_block_message(result.diagnostics))
             _report_automation_diagnostic(result.diagnostics, message)
             time.sleep(.1)
             return FSM_CHOOSING_CARD
         if result.diagnostics == "CaptureEnvironmentError:recommendation_panel_not_visible":
             manual_controller.output("盒子推荐面板尚未显示，等待刷新后重试换牌。")
         else:
-            manual_controller.output(
+            _report_automation_diagnostic('mulligan_'+result.diagnostics,
                 f"换牌推荐暂不可执行，继续重试：{result.diagnostics}")
+        time.sleep(.2)
         return FSM_CHOOSING_CARD
 
     selected = manual_controller.choose_mulligan(snapshot)
@@ -917,6 +930,11 @@ def run_automatic_battle_step():
         return None
     if not snapshot.is_end:
         _live_battle_generation = getattr(snapshot,'game_generation',None)
+        if click.message_input is not None and native and native.get('input_block') in ('stale_season_dialog','stale_game_dialog'):
+            from src.client_session_tools import input_block_message
+            _report_automation_diagnostic(native['input_block'],input_block_message(native['input_block']))
+            time.sleep(.5)
+            return None
     _tick_match_features(snapshot)
     _tick_natural_behavior(snapshot)
     if snapshot.is_end:
@@ -1027,6 +1045,10 @@ def QuittingBattle():
             continue
         unavailable_since = None
         if end_result is not None:
+            if end_result.get('stage')=='stale_game_dialog':
+                _report_automation_diagnostic('stale_game_dialog','对局已结束，炉石残留弹窗仍在阻挡输入。已停止自动续局，请重启炉石后再开始。')
+                sys.exit(0)
+                return FSM_ERROR
             if end_result.get('scene')=='FATAL_ERROR' or end_result.get('result_timed_out'):
                 reason=('客户端明确处于断线页面' if end_result.get('scene')=='FATAL_ERROR' else
                     '结算页面90秒未推进（阶段：%s；奖励状态：%s）'%(end_result.get('stage') or '未知',end_result.get('reward_wait_reason') or str(end_result.get('panels') or {})))
@@ -1090,7 +1112,12 @@ def MainMenuAction():
         if quitting_flag or stop_after_current_game:
             sys.exit(0)
 
-        click.run_hearthstone_action(click.enter_battle_mode)
+        entry=click.run_hearthstone_action(click.enter_battle_mode)
+        if isinstance(entry,dict) and entry.get('input_block'):
+            from src.client_session_tools import input_block_message
+            _report_automation_diagnostic(entry['input_block'],input_block_message(entry['input_block']))
+            time.sleep(1)
+            continue
         time.sleep(5)
 
         state = get_screen.get_state()

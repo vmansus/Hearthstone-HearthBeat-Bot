@@ -68,6 +68,14 @@ class NativeResultContinueTests(unittest.TestCase):
         continuation.assert_called_once()
         self.click.run_hearthstone_action.assert_not_called()
 
+    def test_stale_overlay_stops_requeue_without_timing_out(self):
+        self.ns['sys'].exit.side_effect=SystemExit(0)
+        with patch('src.client_session_tools.continue_bound_result',return_value=dict(scene='GAMEPLAY',stage='stale_game_dialog')):
+            with self.assertRaises(SystemExit):
+                self.ns['QuittingBattle']()
+        self.ns['sys'].exit.assert_called_once_with(0)
+        self.click.run_hearthstone_action.assert_not_called()
+
     def test_unchanged_result_timeout_stops_without_extra_input(self):
         self.ns['sys'].exit.side_effect=SystemExit(1)
         with patch('src.client_session_tools.continue_bound_result',return_value=dict(scene='GAMEPLAY',game_over=True,result_timed_out=True)):
