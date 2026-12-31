@@ -6,7 +6,7 @@ from tkinter import ttk
 
 from src.app_identity import CLASS_NAMES, MODE_NAMES
 from src.statistics_service import client_key, default_statistics_path
-from src.statistics_store import StatisticsStore, rank_label
+from src.statistics_store import StatisticsStore, rank_label, account_labels
 
 
 class StatisticsPanel(ttk.Frame):
@@ -40,6 +40,17 @@ class StatisticsPanel(ttk.Frame):
                 end=start+width*count/total
                 self.balance.create_rectangle(start,0,end,4,fill=color,outline='');start=end
         self._draw_balance=draw_balance;self.balance.bind('<Configure>',draw_balance)
+        progress=ttk.Frame(self);progress.pack(fill='x',pady=(14,0))
+        self.account_values={}
+        for index,(key,title) in enumerate((('pass_level','通行证等级'),('gold','金币余额'))):
+            box=tk.Frame(progress,bg=SURFACE,highlightbackground=LINE,highlightthickness=1)
+            box.grid(row=0,column=index,sticky='nsew',padx=(0,14) if index==0 else 0)
+            progress.columnconfigure(index,weight=1,uniform='account')
+            value=tk.StringVar(value='尚未读取');note=tk.StringVar(value='启动后及每局结算后自动刷新')
+            self.account_values[key]=value;self.account_values[key+'_note']=note
+            tk.Label(box,text=title,bg=SURFACE,fg=MUTED,font=(FONT,9)).pack(anchor='w',padx=18,pady=(12,3))
+            tk.Label(box,textvariable=value,bg=SURFACE,fg=INK,font=(FONT,18,'bold')).pack(anchor='w',padx=18)
+            tk.Label(box,textvariable=note,bg=SURFACE,fg=MUTED,font=(FONT,8)).pack(anchor='w',padx=18,pady=(3,12))
         self.caption=tk.StringVar(value='等待对局数据')
         ttk.Label(self,textvariable=self.caption,style='Muted.TLabel').pack(anchor='w',pady=(12,24))
         row=ttk.Frame(self);row.pack(fill='x',pady=(0,13))
@@ -72,6 +83,7 @@ class StatisticsPanel(ttk.Frame):
                 self.signature = None
                 self.table.delete(*self.table.get_children())
                 for key in ('standard', 'wild'): self.values[key].set('尚未读取')
+                for key,value in account_labels(None).items():self.account_values[key].set(value)
                 self.values['record'].set('暂无已完成对局')
                 self.total.set('暂无已完成对局');self.win_rate.set('—')
                 self._last_results=(0,0,0);self._draw_balance()
@@ -87,6 +99,7 @@ class StatisticsPanel(ttk.Frame):
         self.after_id = self.after(2000, self.refresh)
 
     def render(self, data):
+        for key,value in account_labels(data.get('account')).items():self.account_values[key].set(value)
         ranks = {rank['mode']: rank for rank in data['ranks']}
         for mode in ('standard', 'wild'): self.values[mode].set(rank_label(ranks.get(mode)))
         self.values['record'].set(f"{data['wins']} 胜  {data['losses']} 负  {data['draws']} 平")

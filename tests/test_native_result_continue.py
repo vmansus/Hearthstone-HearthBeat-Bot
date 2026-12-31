@@ -12,7 +12,7 @@ class NativeResultContinueTests(unittest.TestCase):
         self.screen=Mock();self.click=Mock()
         self.ns=dict(print_out=Mock(),refresh_snapshot=Mock(return_value=NS(is_end=True)),
             _tick_match_features=Mock(),time=Mock(),quitting_flag=False,stop_after_current_game=False,
-            sys=Mock(),get_screen=self.screen,click=self.click,_report_automation_diagnostic=Mock(),
+            sys=Mock(),get_screen=self.screen,click=self.click,_report_automation_diagnostic=Mock(),statistics_service=Mock(),
             FSM_CHOOSING_HERO=5,FSM_MAIN_MENU=1,FSM_MATCHING=6,FSM_CHOOSING_CARD=7,FSM_BATTLING=8,
             FSM_LEAVE_HS=0,FSM_ERROR=-1,STATE_CHECK_INTERVAL=0,random=NS(random=lambda:0))
         exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),'exec'),self.ns)
@@ -25,6 +25,7 @@ class NativeResultContinueTests(unittest.TestCase):
         self.assertEqual(continuation.call_count,2)
         self.click.run_hearthstone_action.assert_not_called()
         self.screen.get_state.assert_not_called()
+        self.ns['statistics_service'].refresh_account_after_rewards.assert_called_once_with()
 
     def test_live_game_is_never_advanced_as_a_result_screen(self):
         for turn,expected in [(0,7),(3,8)]:
@@ -32,6 +33,7 @@ class NativeResultContinueTests(unittest.TestCase):
             with patch('src.client_session_tools.continue_bound_result') as continuation:
                 self.assertEqual(self.ns['QuittingBattle'](),expected)
             continuation.assert_not_called()
+        self.ns['statistics_service'].refresh_account_after_rewards.assert_not_called()
 
     def test_multiple_rewards_and_menu_animation_gap_are_drained_before_requeue(self):
         replies=[dict(scene='GAMEPLAY',reward_pending=True,reward_close_submitted=True),
@@ -42,6 +44,7 @@ class NativeResultContinueTests(unittest.TestCase):
             self.assertEqual(self.ns['QuittingBattle'](),5)
         self.assertEqual(continuation.call_count,5)
         self.click.run_hearthstone_action.assert_not_called()
+        self.ns['statistics_service'].refresh_account_after_rewards.assert_called_once_with()
 
     def test_completed_log_waits_for_result_ui_when_native_over_flag_clears(self):
         replies=[dict(scene='GAMEPLAY',game_over=False,handled=False),

@@ -1038,8 +1038,9 @@ def QuittingBattle():
             if end_result.get('reward_pending'):
                 time.sleep(.5)
                 continue
-            if end_result.get('scene')=='TOURNAMENT':return FSM_CHOOSING_HERO
-            if end_result.get('scene')=='HUB':return FSM_MAIN_MENU
+            if end_result.get('scene') in ('TOURNAMENT','HUB'):
+                if statistics_service is not None:statistics_service.refresh_account_after_rewards()
+                return FSM_CHOOSING_HERO if end_result.get('scene')=='TOURNAMENT' else FSM_MAIN_MENU
             time.sleep(1)
             continue
 

@@ -31,6 +31,8 @@ class StatisticsService:
         self.rank_requested=Event();self.rank_thread=None
         self.match_decks={}
         self.rank_retry_at=0.0;self.rank_failures=0;self.last_rank_match=None;self.pending_rank_match=None
+        from src.account_progress import AccountProgress
+        self.account=AccountProgress(self.store,self.client_key,game_pid,self.game_executable,notify)
 
     def select_deck(self,selection):
         self.selection=(selection.name,str(selection.deck_id))
@@ -60,6 +62,7 @@ class StatisticsService:
                     self.pending_rank_match=key
                     self.rank_retry_at=0.0
                     self.rank_failures=0
+                    self.account.request(followup=True)
                     self.rank_requested.set()
             self.pending.pop(key,None)
 
@@ -71,14 +74,21 @@ class StatisticsService:
                 self.stopped.wait(.5)
         self.thread=Thread(target=loop,name='statistics-journal',daemon=True);self.thread.start()
         if self.game_pid is not None:
+            self.account.request()
             def ranks():
                 while not self.stopped.is_set():
                     self.rank_requested.clear()
                     try:self.poll_rank()
                     except Exception as exc:self.notify('段位暂未读取：'+str(exc))
+                    try:self.account.poll()
+                    except Exception as exc:self.notify('账号进度暂未写入：'+str(exc))
                     self.rank_requested.wait(2)
             self.rank_thread=Thread(target=ranks,name='statistics-ranks',daemon=True)
             self.rank_thread.start()
+
+    def refresh_account_after_rewards(self):
+        self.account.request(followup=True)
+        self.rank_requested.set()
 
     def poll_rank(self):
         from src.client_rank_reader import read_ranks

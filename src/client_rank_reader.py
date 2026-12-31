@@ -1,8 +1,6 @@
 """Read only the bound client's cached ranked medals; no input or network calls."""
 import json
-from pathlib import Path
 import sys
-from threading import Event
 
 SOURCE=r'''
 const mono=Process.getModuleByName('mono-2.0-bdwgc.dll');
@@ -102,24 +100,8 @@ setTimeout(()=>{if(rankPending){rankPending=false;disarmMainThreadCallback();sen
 
 
 def read_ranks(pid,executable):
-    import frida,psutil
-    actual=Path(psutil.Process(pid).exe()).resolve()
-    if actual!=Path(executable).resolve() or actual.name.casefold()!='hearthstone.exe':
-        raise ValueError('Rank reader client binding mismatch')
-    ready=Event();messages=[]
-    session=frida.attach(pid)
-    try:
-        from src.main_thread_bridge import bind_main_thread_source
-        script=session.create_script(bind_main_thread_source(SOURCE,pid))
-        def receive(message,data):
-            messages.append(message);ready.set()
-        script.on('message',receive);script.load()
-        if not ready.wait(5):raise TimeoutError('Rank reader did not respond')
-    finally:session.detach()
-    message=messages[-1]
-    if message.get('type')!='send':raise RuntimeError(message.get('description','Rank reader failed'))
-    payload=message['payload']
-    if payload.get('error'):raise RuntimeError(payload['error'])
+    from src.client_cache_reader import read_client_cache
+    payload=read_client_cache(pid,executable,SOURCE)
     ranks=payload['ranks']
     if not ranks:raise RuntimeError('Rank cache returned no ranked medals')
     import hashlib
