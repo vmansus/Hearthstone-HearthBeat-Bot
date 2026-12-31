@@ -22,12 +22,26 @@ public class EndGameScreen {
  public GameObject gameObject=new GameObject(); public PegUIElement m_hitbox=new PegUIElement();
  public Button m_continueText=new Button();public int m_inputBlocker; public bool m_playingBlockingAnim;
  public int exits;
+ public bool m_haveShownTwoScoop=true;
+ public object m_currentlyShowingReward;
  public bool m_isShowingRankChange;
  public void ContinueButtonPress_PrevMode(UIEvent e){exits++;}
  public bool m_isShowingRankedCardBackProgress;
  public RankedCardBackProgressDisplay m_rankedCardBackProgress;
  public void Closed(){m_isShowingRankedCardBackProgress=false;}
 }
+public class Reward {
+ public enum Kind {NONE,CARD_BACK,GOLD,REWARD_LIST}
+ public class Model {public Kind RewardType=Kind.CARD_BACK;}
+ public Model Data=new Model();
+ public bool IsShown=true,m_ready=true;
+ public Button m_clickCatcher=new Button(false);
+ public GameObject gameObject=new GameObject();
+ public List<object> m_clickListeners=new List<object>(),m_hideListeners=new List<object>();
+ public virtual void Hide(bool animate){throw new Exception("do not hide rewards directly");}
+}
+public class CardBackReward:Reward {}
+public class CustomReward:Reward {public override void Hide(bool animate){}}
 public enum UIEventType {RELEASE}
 public class PegUIElement {
  public GameObject gameObject=new GameObject();
@@ -167,6 +181,41 @@ public class Program {
   SessionTools.ContinueEndGame();Check(screen.exits==0,"new page inherited release timer");
   AgePrompt();SessionTools.ContinueEndGame();Check(screen.exits==1,"parent prompt not advanced");
  }
+ static void CheckPassiveReward(){
+  var screen=EndGameScreen.s_instance;
+  var actions=screen.m_hitbox.m_eventListeners[UIEventType.RELEASE];
+  actions.Clear();actions.Add(screen.ContinueButtonPress_PrevMode);
+  screen.exits=0;
+  var reward=new CardBackReward();screen.m_currentlyShowingReward=reward;
+  void Blocked(){
+   SessionTools.ContinueEndGame();AgePrompt();var r=SessionTools.ContinueEndGame();
+   Check(r.Contains("\"click_required\":false") && !r.Contains("continue_release_submitted") && screen.exits==0,r);
+  }
+  reward.m_ready=false;Blocked();reward.m_ready=true;
+  reward.IsShown=false;Blocked();reward.IsShown=true;
+  reward.m_clickCatcher.gameObject.activeInHierarchy=true;Blocked();reward.m_clickCatcher.gameObject.activeInHierarchy=false;
+  reward.m_clickListeners.Add(new object());Blocked();reward.m_clickListeners.Clear();
+  reward.m_hideListeners.Add(new object());Blocked();reward.m_hideListeners.Clear();
+  reward.Data.RewardType=Reward.Kind.REWARD_LIST;Blocked();reward.Data.RewardType=Reward.Kind.CARD_BACK;
+  actions.Add(new ResultChild().OnClick);Blocked();actions.RemoveAt(1);
+  screen.m_currentlyShowingReward=new CustomReward();Blocked();
+  screen.m_currentlyShowingReward=new object();Blocked();
+  screen.m_currentlyShowingReward=reward;
+  GameState.over=false;Blocked();GameState.over=true;
+  screen.m_isShowingRankChange=true;Blocked();screen.m_isShowingRankChange=false;
+  screen.m_haveShownTwoScoop=false;Blocked();screen.m_haveShownTwoScoop=true;
+  foreach(var item in new Reward[]{reward,new CardBackReward(),new Reward{Data=new Reward.Model{RewardType=Reward.Kind.GOLD}}}){
+   screen.m_currentlyShowingReward=item;
+   var first=SessionTools.ContinueEndGame();int before=screen.exits;
+   Check(first.Contains("passive_reward") && first.Contains("\"click_required\":false") && !first.Contains("continue_release_submitted"),first);
+   AgePrompt();var sent=SessionTools.ContinueEndGame();
+   Check(sent.Contains("continue_release_submitted") && screen.exits==before+1,sent);
+   AgePrompt();var pending=SessionTools.ContinueEndGame();
+   Check(pending.Contains("continue_release_pending")&&screen.exits==before+1,pending);
+  }
+  screen.m_currentlyShowingReward=null;
+  SessionTools.ContinueEndGame();Check(screen.exits==3,"clicked underlying page on reward exit");
+ }
  static void CheckNotice(){
   DialogManager.instance.m_loadingDialog=true;
   Check(SessionTools.ContinueEndGame().Contains("dialog_transition"),"clicked while loading a dialog");
@@ -235,6 +284,7 @@ public class Program {
   UnityEngine.Object.views=new object[0];Check(!(bool)Poll()["found"],"empty reward queue was not released");
   CheckCardBack();
   CheckPrompt();
+  CheckPassiveReward();
   CheckNotice();
   SceneMgr.mode="HUB";Check(SessionTools.StartupState().Contains("HUB"),"lobby readiness depended on match/options state");
   SceneMgr.mode="TOURNAMENT";Check(SessionTools.StartupState().Contains("TOURNAMENT"),"deck scene not recognised");

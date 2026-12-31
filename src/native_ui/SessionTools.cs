@@ -223,9 +223,10 @@ namespace EmberArk.UiRead {
                     return Json(result);
                 }
                 if(ready){
-                    result["game_over"]=true;result["stage"]="end_game";result["click_required"]=true;
+                    result["game_over"]=true;result["stage"]="end_game";result["click_required"]=reward==null;
+                    if(reward!=null)result["reward_wait_reason"]="reward_continue_unverified";
                     if(over && !solo && Call(manager,"IsSpectator") is bool watching && !watching)
-                        CheckContinuePrompt(screen,hitbox,panels,result);
+                        CheckContinuePrompt(screen,hitbox,reward,panels,result);
                     else continueSince=0;
                     if(!(bool)result["click_required"])return Json(result);
                     int height=Convert.ToInt32(Get(Find("UnityEngine.Screen"),"height"));
@@ -238,17 +239,32 @@ namespace EmberArk.UiRead {
         }
         // Only the shared end-game "click to continue" surface is eligible.
         // Never advance the parent directly: a child may own the current release.
-        static WeakReference continueScreen,continueListener;
+        static WeakReference continueScreen,continueListener,continueReward;
         static string continuePage;
         static long continueSince,continueLastSeen;
         static bool continueSent;
         static bool Active(object view)=>Get(Get(view,"gameObject"),"activeInHierarchy") is bool active && active;
-        static void CheckContinuePrompt(object screen,object hitbox,Dictionary<string,object> panels,Dictionary<string,object> result){
+        // These rewards have no input of their own. The result screen's
+        // existing continue listener dismisses them and advances the queue.
+        static bool PassiveReward(object reward){
+            var baseType=Find("Reward");
+            if(baseType==null || !baseType.IsInstanceOfType(reward) || !Active(reward)
+                || !(Get(reward,"IsShown") is bool shown && shown)
+                || !(Get(reward,"m_ready") is bool ready && ready))return false;
+            var type=Get(Get(reward,"Data"),"RewardType") as Enum;
+            if(type==null || !Enum.IsDefined(type.GetType(),type) || type.ToString()=="NONE" || type.ToString()=="REWARD_LIST")return false;
+            var catcher=Get(reward,"m_clickCatcher");
+            return (ExplicitlyNull(reward,"m_clickCatcher") || InactiveButton(catcher))
+                && Get(reward,"m_clickListeners") is IList clicks && clicks.Count==0
+                && Get(reward,"m_hideListeners") is IList hides && hides.Count==0
+                && reward.GetType().GetMethod("Hide",F,null,new[]{typeof(bool)},null)?.DeclaringType==baseType;
+        }
+        static void CheckContinuePrompt(object screen,object hitbox,object reward,Dictionary<string,object> panels,Dictionary<string,object> result){
             long now=System.Diagnostics.Stopwatch.GetTimestamp(),hz=System.Diagnostics.Stopwatch.Frequency;
             long since=continueSince;
             continueSince=0;
             if(!(panels["m_shown"] is bool shown && shown) || !(panels["m_inputBlocker"] is int blockers && blockers==0)
-                || !(panels["m_playingBlockingAnim"] is bool anim && !anim) || panels["reward_instance"]!=null
+                || !(panels["m_playingBlockingAnim"] is bool anim && !anim)
                 || !Active(Get(screen,"m_continueText")) || hitbox.GetType().FullName!="PegUIElement")return;
             var eventType=Find("UIEventType");
             if(eventType==null || !eventType.IsEnum || !Enum.IsDefined(eventType,"RELEASE"))return;
@@ -273,6 +289,10 @@ namespace EmberArk.UiRead {
                     child=candidate;
                 }
             }
+            if(reward!=null){
+                if(child!=null || parent==null || !PassiveReward(reward))return;
+                if(!(panels["m_haveShownTwoScoop"] is bool displayed && displayed))return;
+            }
             if(child==null){
                 foreach(var field in panels)
                     if((field.Key.StartsWith("m_isShowing",StringComparison.Ordinal)||field.Key=="m_showingNextCompletedQuest")
@@ -285,13 +305,19 @@ namespace EmberArk.UiRead {
             if(constructor==null || listener.Method.ReturnType!=typeof(void) || parameters.Length!=1
                 || parameters[0].ParameterType!=evt || !(Call(hitbox,"IsScrolling") is bool scrolling && !scrolling))return;
             string page=Json(panels);
-            if(!ReferenceEquals(continueScreen?.Target,screen)||!ReferenceEquals(continueListener?.Target,listener)||continuePage!=page){
+            if(!ReferenceEquals(continueScreen?.Target,screen)||!ReferenceEquals(continueListener?.Target,listener)
+                || !ReferenceEquals(continueReward?.Target,reward)||continuePage!=page){
                 continueScreen=new WeakReference(screen);
                 continueListener=new WeakReference(listener);
+                continueReward=reward==null?null:new WeakReference(reward);
                 continuePage=page;
                 since=0;continueSent=false;
             }
             result["continue_owner"]=listener.Target.GetType().Name;
+            if(reward!=null){
+                result.Remove("reward_wait_reason");
+                result["passive_reward"]=true;
+            }
             if(continueSent){
                 result["click_required"]=false;result["continue_release_pending"]=true;
                 return;
@@ -300,7 +326,7 @@ namespace EmberArk.UiRead {
             // snapshot, a modal interruption or a new listener restarts the wait.
             continueSince=since==0 || now-continueLastSeen>3*hz ? now : since;
             continueLastSeen=now;
-            if(now-continueSince<5*hz)return;
+            if(now-continueSince<(reward==null?5:2)*hz)return;
             continueSent=true;result["click_required"]=false;
             listener.DynamicInvoke(constructor.Invoke(new[]{release,hitbox}));
             result["continue_release_submitted"]=true;result["handled"]=true;
