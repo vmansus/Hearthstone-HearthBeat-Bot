@@ -177,5 +177,33 @@ class CombatSequenceTests(unittest.TestCase):
         self.assertEqual(flow._advance_attack(self.before,1).diagnostics,'attack_client_changed')
         self.assertIsNone(flow.pending_attack);self.clicks.click_live_entity.assert_not_called()
 
+    def test_new_box_and_idle_client_option_retire_uncertain_attack_without_false_success(self):
+        self.frame.payload=dict(optionId=1)
+        self.sequence.phase='target_pending';self.sequence.last_sent=0
+        self.ui['option_id']=2
+        next_frame=NS(pixels=None,exact_hash='new',payload=dict(optionId=2))
+        capture=NS(window_reader=lambda:self.geometry,capture=lambda:next_frame)
+        flow=RecommendationFlow(capture,None,None,None,None,None,NS(executor=NS(click=NS(ui_reader=self.reader))),clock=lambda:2)
+        flow.pending_attack=self.sequence
+        result=flow._advance_attack(self.before,1)
+        self.assertIsNone(flow.pending_attack)
+        self.assertFalse(flow.consumed.contains('key'))
+        self.assertEqual(result.diagnostics,'waiting_box_option')
+
+    def test_changed_text_cannot_cancel_accepted_or_animating_target(self):
+        self.frame.payload=dict(optionId=1)
+        self.sequence.phase='target_pending'
+        self.selected();self.ui['selected_target']='20';self.ui['option_id']=1
+        next_frame=NS(pixels=None,exact_hash='new',payload=dict(optionId=1))
+        capture=NS(window_reader=lambda:self.geometry,capture=lambda:next_frame)
+        flow=RecommendationFlow(capture,None,None,None,None,None,NS(executor=NS(click=NS(ui_reader=self.reader))),clock=lambda:2)
+        flow.pending_attack=self.sequence
+        flow._advance_attack(self.before,1)
+        self.assertIs(flow.pending_attack,self.sequence)
+        self.ui.update(game_busy=True,option_id=2)
+        next_frame.payload['optionId']=2
+        flow._advance_attack(self.before,1)
+        self.assertIs(flow.pending_attack,self.sequence)
+
 
 if __name__=='__main__':unittest.main()

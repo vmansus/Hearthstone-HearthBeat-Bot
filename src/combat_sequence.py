@@ -112,3 +112,15 @@ class CombatSequence:
             clicks.cancel_click()
             return True
         return False
+
+    def advanced_option_ready(self, reader, geometry, option_id):
+        """A new server option may retire a rejected/cancelled attack, not prove it."""
+        ui=reader.snapshot(0)
+        return (ui.get('option_id')==option_id
+                and geometry.handle==self.frame.window_geometry.handle
+                and (ui.get('width'),ui.get('height'))==geometry.size
+                and ui.get('is_my_turn') is True and ui.get('game_ready') is True
+                and ui.get('input_enabled') is True and not ui.get('game_busy')
+                and not ui.get('target_mode') and not ui.get('pending_choice_target')
+                and not identity(ui.get('selected_source')) and not ui.get('held_card')
+                and not (ui.get('choice') or {}).get('shown'))

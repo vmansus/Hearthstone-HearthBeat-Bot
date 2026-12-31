@@ -331,6 +331,18 @@ class RecommendationFlow:
                 if self._action_signature(frame)!=self._action_signature(sequence.frame):
                     if sequence.cancel_selection(clicks.ui_reader,clicks,geometry):self.pending_attack=None
                     return FlowStepResult(FlowStepStatus.OBSERVE,'waiting_box_option')
+            elif (sequence.frame.pixels is None and sequence.phase=='target_pending'
+                    and self.clock()-sequence.last_sent>=1.2):
+                frame=self.capture.capture()
+                previous=getattr(sequence.frame,'payload',{}).get('optionId')
+                current=getattr(frame,'payload',{}).get('optionId')
+                if (previous is not None and current is not None and previous!=current
+                        and self._action_signature(frame)!=self._action_signature(sequence.frame)
+                        and sequence.advanced_option_ready(clicks.ui_reader,geometry,current)):
+                    # Client + fresh box agree that another option is actionable.
+                    # Do not mark the uncertain old attack as successful/consumed.
+                    self.pending_attack=None
+                    return FlowStepResult(FlowStepStatus.OBSERVE,'waiting_box_option')
             reason=sequence.advance(clicks.ui_reader,clicks,geometry,self.clock())
         return FlowStepResult(FlowStepStatus.OBSERVE,reason)
 
