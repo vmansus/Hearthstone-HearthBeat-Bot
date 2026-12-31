@@ -951,7 +951,7 @@ def run_automatic_battle_step():
             "player_action_ui_not_ready": "等待我方回合按钮可用。",
             "waiting_result": "等待游戏确认上一动作。",
             "waiting_attack_selection": "等待攻击者选中及合法目标就绪，尚未重复点击。",
-            "attack_input_unconfirmed": "攻击尚未获确认，已停止重复点击，等待状态更新。",
+            "attack_input_unconfirmed": "攻击点击次数已达本阶段上限，继续观察客户端确认，不重复点选攻击者。",
             "attack_selection_conflict": "当前选中对象与推荐攻击者不同，等待状态同步。",
             "attack_client_changed": "攻击期间客户端窗口已变化，未继续发送旧操作。",
             "waiting_box_option": "等待盒子更新当前可操作选项。",
