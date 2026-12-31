@@ -106,7 +106,7 @@ class CombatSequenceTests(unittest.TestCase):
         self.assertEqual(self.clicks.click_live_entity.call_count,3)
 
     def test_confirmation_clears_pending_even_after_long_delay_without_ui_query(self):
-        self.sequence.blocked=True
+        self.sequence.retry_limited=True
         after=copy.deepcopy(self.before);after.my_minions[0].num_attacks_this_turn=1
         capture=Mock();controller=Mock()
         flow=RecommendationFlow(capture,None,None,None,None,None,controller)
@@ -214,6 +214,63 @@ class CombatSequenceTests(unittest.TestCase):
         self.ui['held_card']=dict(entity_id='10',zone='PLAY')
         self.tick();self.tick(2)
         self.clicks.click_live_entity.assert_not_called()
+
+    def test_long_preinput_animation_does_not_latch_and_ready_ui_resumes(self):
+        self.ui['game_busy']=True
+        output=StringIO()
+        with redirect_stdout(output):self.tick(0);self.tick(15)
+        self.clicks.click_live_entity.assert_not_called()
+        self.assertFalse(self.sequence.retry_limited)
+        self.assertIn('client_animation_pending',output.getvalue())
+        self.assertIn('来源点击 0 次',output.getvalue())
+        self.ui['game_busy']=False
+        self.clicks.click_live_entity.side_effect=lambda entity:self.selected() if entity=='10' else None
+        self.tick(16)
+        self.assertEqual([x.args[0] for x in self.clicks.click_live_entity.call_args_list],['10','20'])
+
+    def test_readiness_wait_before_first_advance_does_not_spend_input_timeout(self):
+        ready=[False];now=[0]
+        capture=NS(window_reader=lambda:self.geometry,capture=lambda:self.frame)
+        clicks=NS(ui_reader=self.reader,click_live_entity=self.clicks.click_live_entity)
+        flow=RecommendationFlow(capture,None,None,None,None,None,NS(executor=NS(click=clicks)),
+            readiness=lambda state:(ready[0],'client_animation_pending'),clock=lambda:now[0])
+        flow.pending_attack=self.sequence
+        flow._advance_attack(self.before,1)
+        now[0]=20;ready[0]=True
+        self.clicks.click_live_entity.side_effect=lambda entity:self.selected() if entity=='10' else None
+        flow._advance_attack(self.before,1)
+        self.assertEqual([x.args[0] for x in self.clicks.click_live_entity.call_args_list],['10','20'])
+
+    def test_late_selection_ack_resumes_target_after_source_retry_budget(self):
+        for now in (0,1,3):self.tick(now)
+        with redirect_stdout(StringIO()):self.tick(15)
+        self.assertTrue(self.sequence.retry_limited)
+        self.selected();self.tick(20)
+        self.assertEqual([x.args[0] for x in self.clicks.click_live_entity.call_args_list],['10','10','10','20'])
+        self.assertFalse(self.sequence.retry_limited)
+
+    def test_inactive_network_source_is_not_an_active_selection_conflict(self):
+        self.ui['selected_source']='previous_card'
+        self.clicks.click_live_entity.side_effect=lambda entity:self.selected() if entity=='10' else None
+        self.tick()
+        self.assertEqual([x.args[0] for x in self.clicks.click_live_entity.call_args_list],['10','20'])
+
+    def test_idle_advanced_option_can_retain_inactive_source_metadata(self):
+        self.ui.update(option_id=2,selected_source='previous_card')
+        self.assertTrue(self.sequence.advanced_option_ready(self.reader,self.geometry,2))
+        self.ui['target_mode']=True
+        self.assertFalse(self.sequence.advanced_option_ready(self.reader,self.geometry,2))
+
+    def test_late_raycast_readiness_resumes_without_manual_input(self):
+        error=WindowUnavailable('raycast not ready');error.input_sent=False
+        self.clicks.click_live_entity.side_effect=error
+        self.tick(0)
+        with redirect_stdout(StringIO()):self.tick(15)
+        self.assertEqual(self.sequence.source_attempts,0)
+        self.clicks.click_live_entity.reset_mock()
+        self.clicks.click_live_entity.side_effect=lambda entity:self.selected() if entity=='10' else None
+        self.tick(16)
+        self.assertEqual([x.args[0] for x in self.clicks.click_live_entity.call_args_list],['10','20'])
 
 
 if __name__=='__main__':unittest.main()
