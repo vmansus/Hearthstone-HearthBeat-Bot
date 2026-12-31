@@ -257,16 +257,33 @@ namespace EmberArk.UiRead {
             if(!(Call(hitbox,"IsEnabled") is bool enabled && enabled)
                 || !(Call(hitbox,"IsEnabled",release) is bool allowed && allowed)
                 || !(Call(Get(hitbox,"m_eventListeners"),"TryGetValue",args) is bool found && found)
-                || !(args[1] is IList listeners) || listeners.Count!=1 || !(listeners[0] is Delegate listener)
-                || listener.GetInvocationList().Length!=1)return;
-            var owner=listener.Target;
-            if(ReferenceEquals(owner,screen)){
-                if(listener.Method.Name!="ContinueButtonPress_PrevMode")return;
-            }else if(listener.Method.Name!="OnClick" || !Active(owner)
-                || !(Get(owner,"m_closedCallback") is Action closed && closed.GetInvocationList().Length==1
-                    && ReferenceEquals(closed.Target,screen)))return;
-            var trigger=ReflectionMetadata.Method(hitbox.GetType(),"TriggerRelease",new object[0]);
-            if(trigger==null || trigger.IsStatic || trigger.ReturnType!=typeof(void))return;
+                || !(args[1] is IList listeners) || listeners.Count<1 || listeners.Count>2)return;
+            // Victory/defeat may keep its own listener behind the child.
+            // Dispatch only to the uniquely owned child, never to both.
+            Delegate parent=null,child=null;
+            foreach(var item in listeners){
+                if(!(item is Delegate candidate) || candidate.GetInvocationList().Length!=1)return;
+                if(ReferenceEquals(candidate.Target,screen)){
+                    if(parent!=null || candidate.Method.Name!="ContinueButtonPress_PrevMode")return;
+                    parent=candidate;
+                }else{
+                    if(child!=null || candidate.Method.Name!="OnClick" || !Active(candidate.Target)
+                        || !(Get(candidate.Target,"m_closedCallback") is Action closed && closed.GetInvocationList().Length==1
+                            && ReferenceEquals(closed.Target,screen)))return;
+                    child=candidate;
+                }
+            }
+            if(child==null){
+                foreach(var field in panels)
+                    if((field.Key.StartsWith("m_isShowing",StringComparison.Ordinal)||field.Key=="m_showingNextCompletedQuest")
+                        && field.Value is bool visible && visible)return;
+            }
+            var listener=child??parent;
+            var evt=Find("UIEvent");
+            var constructor=evt?.GetConstructor(new[]{eventType,hitbox.GetType()});
+            var parameters=listener.Method.GetParameters();
+            if(constructor==null || listener.Method.ReturnType!=typeof(void) || parameters.Length!=1
+                || parameters[0].ParameterType!=evt || !(Call(hitbox,"IsScrolling") is bool scrolling && !scrolling))return;
             string page=Json(panels);
             if(!ReferenceEquals(continueScreen?.Target,screen)||!ReferenceEquals(continueListener?.Target,listener)||continuePage!=page){
                 continueScreen=new WeakReference(screen);
@@ -274,7 +291,7 @@ namespace EmberArk.UiRead {
                 continuePage=page;
                 since=0;continueSent=false;
             }
-            result["continue_owner"]=owner.GetType().Name;
+            result["continue_owner"]=listener.Target.GetType().Name;
             if(continueSent){
                 result["click_required"]=false;result["continue_release_pending"]=true;
                 return;
@@ -285,7 +302,7 @@ namespace EmberArk.UiRead {
             continueLastSeen=now;
             if(now-continueSince<5*hz)return;
             continueSent=true;result["click_required"]=false;
-            trigger.Invoke(hitbox,null);
+            listener.DynamicInvoke(constructor.Invoke(new[]{release,hitbox}));
             result["continue_release_submitted"]=true;result["handled"]=true;
         }
         // The seasonal progress view owns the release listener. It must finish

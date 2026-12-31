@@ -22,7 +22,8 @@ public class EndGameScreen {
  public GameObject gameObject=new GameObject(); public PegUIElement m_hitbox=new PegUIElement();
  public Button m_continueText=new Button();public int m_inputBlocker; public bool m_playingBlockingAnim;
  public int exits;
- public void ContinueButtonPress_PrevMode(){exits++;}
+ public bool m_isShowingRankChange;
+ public void ContinueButtonPress_PrevMode(UIEvent e){exits++;}
  public bool m_isShowingRankedCardBackProgress;
  public RankedCardBackProgressDisplay m_rankedCardBackProgress;
  public void Closed(){m_isShowingRankedCardBackProgress=false;}
@@ -31,17 +32,17 @@ public enum UIEventType {RELEASE}
 public class PegUIElement {
  public GameObject gameObject=new GameObject();
  public UnityEngine.Collider GetComponent(Type type)=>new UnityEngine.Collider();
- public Dictionary<UIEventType,List<Action>> m_eventListeners=new Dictionary<UIEventType,List<Action>>();
+ public Dictionary<UIEventType,List<Action<UIEvent>>> m_eventListeners=new Dictionary<UIEventType,List<Action<UIEvent>>>();
  public bool enabled=true;
  public bool IsEnabled()=>enabled;
  public bool IsEnabled(UIEventType type)=>enabled;
- public void TriggerRelease(){m_eventListeners[UIEventType.RELEASE][0]();}
+ private bool IsScrolling()=>false;
 }
 public class ResultChild {
  public Action m_closedCallback=EndGameScreen.s_instance.Closed;
  public GameObject gameObject=new GameObject();
  public int calls;
- public void OnClick(){calls++;}
+ public void OnClick(UIEvent e){if(e==null)throw new Exception("missing event");calls++;}
 }
 public class DialogManager {
  public static DialogManager instance=new DialogManager();
@@ -72,7 +73,7 @@ public class AlertPopup {
  public bool IsShown()=>true;
  void ButtonPress(Response value){presses++;}
 }
-public class UIEvent {}
+public class UIEvent { public UIEvent(UIEventType type,PegUIElement element){} }
 public class AnimationState {public bool enabled=true;public string ActiveStateName="Idle";}
 public class RankedCardBackProgressDisplay {
  public bool IsReady=true,m_isDebugShow=false;
@@ -140,11 +141,11 @@ public class Program {
  static void CheckPrompt(){
   var screen=EndGameScreen.s_instance;var hit=screen.m_hitbox;
   var child=new ResultChild();
-  var actions=hit.m_eventListeners[UIEventType.RELEASE]=new List<Action>{child.OnClick};
+  var actions=hit.m_eventListeners[UIEventType.RELEASE]=new List<Action<UIEvent>>{child.OnClick};
   var initial=SessionTools.ContinueEndGame();
   Check(initial.Contains("continue_owner") && child.calls==0,initial);
   AgePrompt();GameState.over=false;SessionTools.ContinueEndGame();GameState.over=true;
-  AgePrompt();actions.Add(screen.ContinueButtonPress_PrevMode);SessionTools.ContinueEndGame();actions.RemoveAt(1);
+  AgePrompt();actions.Add(new ResultChild().OnClick);SessionTools.ContinueEndGame();actions.RemoveAt(1);
   AgePrompt();screen.m_inputBlocker=1;SessionTools.ContinueEndGame();screen.m_inputBlocker=0;
   AgePrompt();child.m_closedCallback=new EndGameScreen().Closed;SessionTools.ContinueEndGame();child.m_closedCallback=screen.Closed;
   AgePrompt();hit.enabled=false;SessionTools.ContinueEndGame();hit.enabled=true;
@@ -156,7 +157,13 @@ public class Program {
   AgePrompt();var sent=SessionTools.ContinueEndGame();
   Check(sent.Contains("continue_release_submitted") && sent.Contains("\"click_required\":false") && child.calls==1,sent);
   AgePrompt();Check(SessionTools.ContinueEndGame().Contains("continue_release_pending")&&child.calls==1,"repeat release");
-  actions[0]=screen.ContinueButtonPress_PrevMode;
+  actions[0]=screen.ContinueButtonPress_PrevMode;screen.m_isShowingRankChange=true;
+  SessionTools.ContinueEndGame();AgePrompt();SessionTools.ContinueEndGame();
+  Check(screen.exits==0,"released parent before child was ready");
+  var overlay=new ResultChild();actions.Add(overlay.OnClick);
+  SessionTools.ContinueEndGame();AgePrompt();SessionTools.ContinueEndGame();
+  Check(screen.exits==0 && overlay.calls==1,"did not isolate topmost child");
+  actions.RemoveAt(1);screen.m_isShowingRankChange=false;
   SessionTools.ContinueEndGame();Check(screen.exits==0,"new page inherited release timer");
   AgePrompt();SessionTools.ContinueEndGame();Check(screen.exits==1,"parent prompt not advanced");
  }
