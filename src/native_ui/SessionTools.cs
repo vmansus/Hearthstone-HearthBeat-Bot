@@ -197,13 +197,19 @@ namespace EmberArk.UiRead {
                 var game=One("GameState");var manager=One("GameMgr");var scene=Convert.ToString(Call(One("SceneMgr"),"GetMode"));
                 bool over=Convert.ToBoolean(Call(game,"IsGameOver"));
                 var result=new Dictionary<string,object>{{"operation","continue_end_game"},{"scene",scene},{"game_over",over},{"handled",false}};
-                if(TryResultDialog(result))return Json(result);
-                if(TryRewardScroll(result))return Json(result);
+                if(TryResultDialog(result)||TryRewardScroll(result)){
+                    continueSince=cardBackReadyAt=0;
+                    return Json(result);
+                }
                 bool solo=Call(manager,"IsBattlegroundSoloGame") is bool single&&single;
-                if(scene!="GAMEPLAY"||Convert.ToBoolean(Call(manager,"IsSpectator"))||(!solo&&Convert.ToString(Call(manager,"GetGameType"))!="GT_CASUAL"&&Convert.ToString(Call(manager,"GetGameType"))!="GT_RANKED"))return Json(result);
+                if(scene!="GAMEPLAY"||Convert.ToBoolean(Call(manager,"IsSpectator"))||(!solo&&Convert.ToString(Call(manager,"GetGameType"))!="GT_CASUAL"&&Convert.ToString(Call(manager,"GetGameType"))!="GT_RANKED")){
+                    continueSince=cardBackReadyAt=0;
+                    return Json(result);
+                }
                 var screen=Get(Find("EndGameScreen"),"s_instance");var hitbox=Get(screen,"m_hitbox");
                 var collider=Call(hitbox,"GetComponent",Find("UnityEngine.Collider"));
                 bool ready=screen!=null&&Convert.ToBoolean(Get(Get(screen,"gameObject"),"activeInHierarchy"))&&Convert.ToBoolean(Get(Get(hitbox,"gameObject"),"activeInHierarchy"))&&Convert.ToBoolean(Get(collider,"enabled"))&&!Convert.ToBoolean(Call(screen,"IsPlayingBlockingAnim"));
+                if(Get(screen,"m_inputBlocker") is int blockers && blockers>0)ready=false;
                 result["ready"]=ready;
                 var panels=new Dictionary<string,object>();
                 foreach(var field in new[]{"m_shown","m_haveShownTwoScoop","m_isShowingRankChange","m_isShowingRankedReward","m_isShowingRankedCardBackProgress","m_isShowingTrackRewards","m_isShowingFixedRewards","m_isShowingPetRewards","m_isShowingProgressionQuestRewards","m_showingNextCompletedQuest","m_doneDisplayingRewards","m_inputBlocker","m_playingBlockingAnim"})panels[field]=Get(screen,field);
@@ -211,36 +217,193 @@ namespace EmberArk.UiRead {
                 panels["reward_instance"]=reward==null?null:(object)reward.GetHashCode();
                 result["screen_instance"]=screen==null?null:(object)screen.GetHashCode();
                 result["panels"]=panels;
+                if(panels["m_isShowingRankedCardBackProgress"] is bool cardBack && cardBack){
+                    continueSince=0;
+                    ContinueCardBack(screen,result,ready && over && !solo && Convert.ToString(Call(manager,"GetGameType"))=="GT_RANKED");
+                    return Json(result);
+                }
                 if(ready){
                     result["game_over"]=true;result["stage"]="end_game";result["click_required"]=true;
+                    if(over && !solo && Call(manager,"IsSpectator") is bool watching && !watching)
+                        CheckContinuePrompt(screen,hitbox,panels,result);
+                    else continueSince=0;
+                    if(!(bool)result["click_required"])return Json(result);
                     int height=Convert.ToInt32(Get(Find("UnityEngine.Screen"),"height"));
                     result["width"]=Get(Find("UnityEngine.Screen"),"width");result["height"]=height;
                     result["continue_point"]=UiHitPoint(hitbox,Get(Find("UnityEngine.Camera"),"main"),height);
                 }
+                else continueSince=0;
                 return Json(result);
             }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
         }
+        // Only the shared end-game "click to continue" surface is eligible.
+        // Never advance the parent directly: a child may own the current release.
+        static WeakReference continueScreen,continueListener;
+        static string continuePage;
+        static long continueSince,continueLastSeen;
+        static bool continueSent;
+        static bool Active(object view)=>Get(Get(view,"gameObject"),"activeInHierarchy") is bool active && active;
+        static void CheckContinuePrompt(object screen,object hitbox,Dictionary<string,object> panels,Dictionary<string,object> result){
+            long now=System.Diagnostics.Stopwatch.GetTimestamp(),hz=System.Diagnostics.Stopwatch.Frequency;
+            long since=continueSince;
+            continueSince=0;
+            if(!(panels["m_shown"] is bool shown && shown) || !(panels["m_inputBlocker"] is int blockers && blockers==0)
+                || !(panels["m_playingBlockingAnim"] is bool anim && !anim) || panels["reward_instance"]!=null
+                || !Active(Get(screen,"m_continueText")) || hitbox.GetType().FullName!="PegUIElement")return;
+            var eventType=Find("UIEventType");
+            if(eventType==null || !eventType.IsEnum || !Enum.IsDefined(eventType,"RELEASE"))return;
+            var release=Enum.Parse(eventType,"RELEASE");
+            object[] args={release,null};
+            if(!(Call(hitbox,"IsEnabled") is bool enabled && enabled)
+                || !(Call(hitbox,"IsEnabled",release) is bool allowed && allowed)
+                || !(Call(Get(hitbox,"m_eventListeners"),"TryGetValue",args) is bool found && found)
+                || !(args[1] is IList listeners) || listeners.Count<1 || listeners.Count>2)return;
+            // Victory/defeat may keep its own listener behind the child.
+            // Dispatch only to the uniquely owned child, never to both.
+            Delegate parent=null,child=null;
+            foreach(var item in listeners){
+                if(!(item is Delegate candidate) || candidate.GetInvocationList().Length!=1)return;
+                if(ReferenceEquals(candidate.Target,screen)){
+                    if(parent!=null || candidate.Method.Name!="ContinueButtonPress_PrevMode")return;
+                    parent=candidate;
+                }else{
+                    if(child!=null || candidate.Method.Name!="OnClick" || !Active(candidate.Target)
+                        || !(Get(candidate.Target,"m_closedCallback") is Action closed && closed.GetInvocationList().Length==1
+                            && ReferenceEquals(closed.Target,screen)))return;
+                    child=candidate;
+                }
+            }
+            if(child==null){
+                foreach(var field in panels)
+                    if((field.Key.StartsWith("m_isShowing",StringComparison.Ordinal)||field.Key=="m_showingNextCompletedQuest")
+                        && field.Value is bool visible && visible)return;
+            }
+            var listener=child??parent;
+            var evt=Find("UIEvent");
+            var constructor=evt?.GetConstructor(new[]{eventType,hitbox.GetType()});
+            var parameters=listener.Method.GetParameters();
+            if(constructor==null || listener.Method.ReturnType!=typeof(void) || parameters.Length!=1
+                || parameters[0].ParameterType!=evt || !(Call(hitbox,"IsScrolling") is bool scrolling && !scrolling))return;
+            string page=Json(panels);
+            if(!ReferenceEquals(continueScreen?.Target,screen)||!ReferenceEquals(continueListener?.Target,listener)||continuePage!=page){
+                continueScreen=new WeakReference(screen);
+                continueListener=new WeakReference(listener);
+                continuePage=page;
+                since=0;continueSent=false;
+            }
+            result["continue_owner"]=listener.Target.GetType().Name;
+            if(continueSent){
+                result["click_required"]=false;result["continue_release_pending"]=true;
+                return;
+            }
+            // Normal isolated clicks get the first opportunity. A single slow
+            // snapshot, a modal interruption or a new listener restarts the wait.
+            continueSince=since==0 || now-continueLastSeen>3*hz ? now : since;
+            continueLastSeen=now;
+            if(now-continueSince<5*hz)return;
+            continueSent=true;result["click_required"]=false;
+            listener.DynamicInvoke(constructor.Invoke(new[]{release,hitbox}));
+            result["continue_release_submitted"]=true;result["handled"]=true;
+        }
+        // The seasonal progress view owns the release listener. It must finish
+        // its own closing animation before the parent can display more rewards.
+        static WeakReference cardBackView;
+        static long cardBackReadyAt;
+        static bool cardBackSubmitted;
+        static void ContinueCardBack(object screen,Dictionary<string,object> result,bool eligible){
+            result["stage"]="ranked_card_back_progress";
+            result["click_required"]=false;
+            result["ready"]=false;
+            var view=Get(screen,"m_rankedCardBackProgress");
+            if(view==null||view.GetType().FullName!="RankedCardBackProgressDisplay")return;
+            if(!ReferenceEquals(cardBackView?.Target,view)){
+                cardBackView=new WeakReference(view);
+                cardBackReadyAt=0;
+                cardBackSubmitted=false;
+            }
+            if(cardBackSubmitted){result["card_back_close_pending"]=true;return;}
+            var fsm=Get(view,"m_fsm");
+            result["card_back_state"]=Get(fsm,"ActiveStateName");
+            if(!eligible || !(Get(screen,"m_shown") is bool shown && shown)
+                || !(Get(view,"m_isDebugShow") is bool debug && !debug)
+                || !(Get(view,"m_closedCallback") is Action closed && ReferenceEquals(closed.Target,screen))
+                || !(Get(Get(view,"gameObject"),"activeInHierarchy") is bool active && active)
+                || !(Get(view,"IsReady") is bool ready && ready)
+                || !(Get(fsm,"enabled") is bool enabled && enabled)
+                || String.IsNullOrEmpty(Convert.ToString(result["card_back_state"]))){
+                cardBackReadyAt=0;
+                return;
+            }
+            // Let the entrance and progress animation settle. Never spend the
+            // one release during the initial animation or reset it on a poll.
+            long now=System.Diagnostics.Stopwatch.GetTimestamp();
+            if(cardBackReadyAt==0){cardBackReadyAt=now;return;}
+            if(now-cardBackReadyAt<2*System.Diagnostics.Stopwatch.Frequency)return;
+            var handler=ReflectionMetadata.Method(view.GetType(),"OnClick",new object[]{null});
+            if(handler==null||handler.IsStatic||handler.ReturnType!=typeof(void)
+                ||handler.GetParameters()[0].ParameterType.Name!="UIEvent"){
+                result["card_back_wait_reason"]="close_handler_unavailable";
+                return;
+            }
+            cardBackSubmitted=true;
+            handler.Invoke(view,new object[]{null});
+            result["handled"]=true;
+            result["card_back_close_submitted"]=true;
+        }
         static object confirmedResultDialog,confirmedResultInfo;
+        static bool ExplicitlyNull(object source,string name){
+            return source!=null && ReflectionMetadata.Member(source.GetType(),name) is FieldInfo field && field.GetValue(source)==null;
+        }
+        static bool InactiveButton(object button)=>Get(Get(button,"gameObject"),"activeInHierarchy") is bool active && !active;
+        static bool PassiveNotice(object dialog,object info){
+            // Missing fields must not be interpreted as missing callbacks.
+            return dialog.GetType().FullName=="AlertPopup" && info?.GetType().FullName=="AlertPopup+PopupInfo"
+                && Call(dialog,"IsShown") is bool shown && shown
+                && Convert.ToString(Get(dialog,"m_showAnimState"))=="FINISHED"
+                && Get(dialog,"m_wasPressed") is bool pressed && !pressed
+                && ExplicitlyNull(dialog,"m_updateInfo") && ExplicitlyNull(info,"m_responseCallback")
+                && ExplicitlyNull(info,"m_responseUserData") && ExplicitlyNull(info,"m_okText")
+                && Get(dialog,"m_hideListeners") is IList hiding && hiding.Count==0
+                && Get(dialog,"m_hiddenOrDestroyedListeners") is IList hidden && hidden.Count==0
+                && InactiveButton(Get(dialog,"m_confirmButton")) && InactiveButton(Get(dialog,"m_cancelButton"));
+        }
         static bool TryResultDialog(Dictionary<string,object> result){
-            var dialog=Get(One("DialogManager"),"m_currentDialog");
-            if(dialog==null||!Convert.ToBoolean(Get(Get(dialog,"gameObject"),"activeInHierarchy")))return false;
+            var dialogs=One("DialogManager");
+            var dialog=Get(dialogs,"m_currentDialog");
+            if(!Active(dialog)){
+                // Requests can remain queued until the result screen closes.
+                // Only an actual load or an outgoing view blocks its parent.
+                if(result.ContainsKey("dialog_read_only") || Convert.ToString(result["scene"])!="GAMEPLAY"
+                    || (dialog==null && !(Get(dialogs,"m_loadingDialog") is bool loading && loading)))return false;
+                result["stage"]="dialog_transition";result["ready"]=false;result["click_required"]=false;
+                return true;
+            }
             result["stage"]="blocking_dialog";result["ready"]=false;result["click_required"]=false;
             var info=Call(dialog,"GetInfo");string text=Convert.ToString(Get(info,"m_text"));
             result["dialog_type"]=dialog.GetType().Name;result["dialog_text"]=text;result["dialog_id"]=Get(info,"m_id");
             result["screen_instance"]=dialog.GetHashCode();
             if(result.ContainsKey("dialog_read_only"))return true;
-            // Only acknowledge the known informational opponent-connect error
-            // after the match is over. Other dialogs block background clicks.
+            if(dialog.GetType().FullName=="AlertPopup" && (Get(dialog,"m_wasPressed") is bool pressed && pressed
+                || Convert.ToString(Get(dialog,"m_showAnimState"))=="IN_PROGRESS" || Get(dialog,"m_updateInfo")!=null)){
+                result["stage"]="dialog_transition";
+                return true;
+            }
+            // Recognized opponent error, or a default OK with no action attached.
             string normalized=text.Replace(" ","").Replace("\r","").Replace("\n","").Replace("\t","");
             bool known=normalized.Contains("由于你的对手无法连接")&&normalized.Contains("游戏无法继续");
             var manager=One("GameMgr");string type=Convert.ToString(Call(manager,"GetGameType"));
             var button=Get(dialog,"m_okayButton");
-            if(dialog.GetType().Name!="AlertPopup"||!known||!Convert.ToBoolean(result["game_over"])||
+            if(dialog.GetType().Name!="AlertPopup"||!Convert.ToBoolean(result["game_over"])||
                Convert.ToString(result["scene"])!="GAMEPLAY"||Convert.ToBoolean(Call(manager,"IsSpectator"))||
                (type!="GT_CASUAL"&&type!="GT_RANKED"&&!Convert.ToBoolean(Call(manager,"IsBattlegroundSoloGame")))||
                Convert.ToString(Get(info,"m_responseDisplay"))!="OK"||
                !Convert.ToBoolean(Get(Get(button,"gameObject"),"activeInHierarchy"))||!Convert.ToBoolean(Get(button,"enabled")))return true;
-            result["stage"]="opponent_unavailable_dialog";
+            if(!known){
+                var screen=Get(Find("EndGameScreen"),"s_instance");
+                if((type!="GT_CASUAL"&&type!="GT_RANKED") || !(Call(manager,"IsSpectator") is bool watching && !watching)
+                    || !Active(screen) || !(Get(screen,"m_shown") is bool shown && shown) || !PassiveNotice(dialog,info))return true;
+            }
+            result["stage"]=known?"opponent_unavailable_dialog":"passive_result_notice";
             if(ReferenceEquals(dialog,confirmedResultDialog)&&ReferenceEquals(info,confirmedResultInfo)){
                 result["dialog_confirmation_pending"]=true;return true;
             }

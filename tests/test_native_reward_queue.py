@@ -13,9 +13,76 @@ using System.Reflection;
 using EmberArk.UiRead;
 public class SceneMgr { public static string mode="GAMEPLAY";public static SceneMgr Get()=>new SceneMgr(); public string GetMode()=>mode; }
 public class GameMgr { public static bool spectator; public static GameMgr Get()=>new GameMgr(); public bool IsSpectator()=>spectator;
- public string GetGameType(){if(SceneMgr.mode!="GAMEPLAY")throw new Exception("match not initialised");return "GT_RANKED";} }
+ public static string type="GT_RANKED";
+ public string GetGameType(){if(SceneMgr.mode!="GAMEPLAY")throw new Exception("match not initialised");return type;} }
 public class Options { public static object GetFormatType()=>throw new Exception("options not initialised"); }
-public class EndGameScreen { public static EndGameScreen s_instance=new EndGameScreen(); public bool m_shown=true; public bool m_isShowingTrackRewards=false; }
+public class GameState { public static bool over=true; public static GameState Get()=>new GameState(); public bool IsGameOver()=>over; }
+public class EndGameScreen {
+ public static EndGameScreen s_instance=new EndGameScreen(); public bool m_shown=true; public bool m_isShowingTrackRewards=false;
+ public GameObject gameObject=new GameObject(); public PegUIElement m_hitbox=new PegUIElement();
+ public Button m_continueText=new Button();public int m_inputBlocker; public bool m_playingBlockingAnim;
+ public int exits;
+ public bool m_isShowingRankChange;
+ public void ContinueButtonPress_PrevMode(UIEvent e){exits++;}
+ public bool m_isShowingRankedCardBackProgress;
+ public RankedCardBackProgressDisplay m_rankedCardBackProgress;
+ public void Closed(){m_isShowingRankedCardBackProgress=false;}
+}
+public enum UIEventType {RELEASE}
+public class PegUIElement {
+ public GameObject gameObject=new GameObject();
+ public UnityEngine.Collider GetComponent(Type type)=>new UnityEngine.Collider();
+ public Dictionary<UIEventType,List<Action<UIEvent>>> m_eventListeners=new Dictionary<UIEventType,List<Action<UIEvent>>>();
+ public bool enabled=true;
+ public bool IsEnabled()=>enabled;
+ public bool IsEnabled(UIEventType type)=>enabled;
+ private bool IsScrolling()=>false;
+}
+public class ResultChild {
+ public Action m_closedCallback=EndGameScreen.s_instance.Closed;
+ public GameObject gameObject=new GameObject();
+ public int calls;
+ public void OnClick(UIEvent e){if(e==null)throw new Exception("missing event");calls++;}
+}
+public class DialogManager {
+ public static DialogManager instance=new DialogManager();
+ public static DialogManager Get()=>instance;
+ public bool m_loadingDialog;
+ public Queue<object> m_dialogRequests=new Queue<object>();
+ public object m_currentDialog;
+}
+public class Button {
+ public bool enabled=true;
+ public GameObject gameObject=new GameObject();
+ public Button(bool active=true){gameObject.activeInHierarchy=active;}
+}
+public class AlertPopup {
+ public class PopupInfo {
+  public string m_text="An unfamiliar notice",m_responseDisplay="OK",m_okText;
+  public object m_responseUserData,m_responseCallback;
+ }
+ public enum Response { OK }
+ public PopupInfo info=new PopupInfo(),m_updateInfo;
+ public PopupInfo GetInfo()=>info;
+ public Button m_okayButton=new Button(),m_confirmButton=new Button(false),m_cancelButton=new Button(false);
+ public GameObject gameObject=new GameObject();
+ public string m_showAnimState="FINISHED";
+ public bool m_wasPressed;
+ public List<object> m_hideListeners=new List<object>(),m_hiddenOrDestroyedListeners=new List<object>();
+ public int presses;
+ public bool IsShown()=>true;
+ void ButtonPress(Response value){presses++;}
+}
+public class UIEvent { public UIEvent(UIEventType type,PegUIElement element){} }
+public class AnimationState {public bool enabled=true;public string ActiveStateName="Idle";}
+public class RankedCardBackProgressDisplay {
+ public bool IsReady=true,m_isDebugShow=false;
+ public GameObject gameObject=new GameObject();
+ public Action m_closedCallback=EndGameScreen.s_instance.Closed;
+ public AnimationState m_fsm=new AnimationState();
+ public int clicks;
+ void OnClick(UIEvent evt){clicks++;}
+}
 public class GameObject { public bool activeInHierarchy=true; }
 public class RewardList { public bool ChooseOne; }
 public class Model { public RewardList RewardList=new RewardList(); }
@@ -24,6 +91,7 @@ public class Widget {
  public bool GetDataModel(int key,out Model value){value=model;return true;}
 }
 namespace UnityEngine {
+ public class Collider {public bool enabled=true;}
  public class Object { public static object[] views=new object[0]; public static object[] FindObjectsOfType(Type type)=>views; }
 }
 namespace Hearthstone.Progression {
@@ -42,6 +110,87 @@ public class Program {
   bool found=(bool)method.Invoke(null,new object[]{result});result["found"]=found;return result;
  }
  static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
+ static void Elapse(){
+  typeof(SessionTools).GetField("cardBackReadyAt",BindingFlags.Static|BindingFlags.NonPublic)
+    .SetValue(null,System.Diagnostics.Stopwatch.GetTimestamp()-3L*System.Diagnostics.Stopwatch.Frequency);
+ }
+ static void CheckCardBack(){
+  var screen=EndGameScreen.s_instance;
+  screen.m_isShowingRankedCardBackProgress=true;
+  var view=screen.m_rankedCardBackProgress=new RankedCardBackProgressDisplay();
+  var first=SessionTools.ContinueEndGame();
+  Check(first.Contains("ranked_card_back_progress") && first.Contains("\"click_required\":false") && view.clicks==0,first);
+  Elapse();GameState.over=false;SessionTools.ContinueEndGame();GameState.over=true;
+  Elapse();GameMgr.spectator=true;SessionTools.ContinueEndGame();GameMgr.spectator=false;
+  Elapse();GameMgr.type="GT_CASUAL";SessionTools.ContinueEndGame();GameMgr.type="GT_RANKED";
+  Elapse();view.m_closedCallback=new EndGameScreen().Closed;SessionTools.ContinueEndGame();view.m_closedCallback=screen.Closed;
+  Elapse();view.IsReady=false;SessionTools.ContinueEndGame();view.IsReady=true;
+  SessionTools.ContinueEndGame();Check(view.clicks==0,"card back clicked before stable ranked result");
+  Elapse();var sent=SessionTools.ContinueEndGame();
+  Check(view.clicks==1&&sent.Contains("card_back_close_submitted"),sent);
+  Elapse();Check(SessionTools.ContinueEndGame().Contains("card_back_close_pending")&&view.clicks==1,"repeated close");
+  var next=screen.m_rankedCardBackProgress=new RankedCardBackProgressDisplay();
+  SessionTools.ContinueEndGame();Check(next.clicks==0,"next display inherited previous timer");
+  Elapse();SessionTools.ContinueEndGame();Check(next.clicks==1,"next display remained blocked");
+  next.m_closedCallback();
+ }
+ static void AgePrompt(){
+  typeof(SessionTools).GetField("continueSince",BindingFlags.Static|BindingFlags.NonPublic)
+    .SetValue(null,System.Diagnostics.Stopwatch.GetTimestamp()-6L*System.Diagnostics.Stopwatch.Frequency);
+ }
+ static void CheckPrompt(){
+  var screen=EndGameScreen.s_instance;var hit=screen.m_hitbox;
+  var child=new ResultChild();
+  var actions=hit.m_eventListeners[UIEventType.RELEASE]=new List<Action<UIEvent>>{child.OnClick};
+  var initial=SessionTools.ContinueEndGame();
+  Check(initial.Contains("continue_owner") && child.calls==0,initial);
+  AgePrompt();GameState.over=false;SessionTools.ContinueEndGame();GameState.over=true;
+  AgePrompt();actions.Add(new ResultChild().OnClick);SessionTools.ContinueEndGame();actions.RemoveAt(1);
+  AgePrompt();screen.m_inputBlocker=1;SessionTools.ContinueEndGame();screen.m_inputBlocker=0;
+  AgePrompt();child.m_closedCallback=new EndGameScreen().Closed;SessionTools.ContinueEndGame();child.m_closedCallback=screen.Closed;
+  AgePrompt();hit.enabled=false;SessionTools.ContinueEndGame();hit.enabled=true;
+  AgePrompt();screen.m_continueText.gameObject.activeInHierarchy=false;SessionTools.ContinueEndGame();
+  screen.m_continueText.gameObject.activeInHierarchy=true;
+  SessionTools.ContinueEndGame();AgePrompt();
+  DialogManager.instance.m_currentDialog=new Button();SessionTools.ContinueEndGame();DialogManager.instance.m_currentDialog=null;
+  SessionTools.ContinueEndGame();Check(child.calls==0 && screen.exits==0,"unsafe or premature release");
+  AgePrompt();var sent=SessionTools.ContinueEndGame();
+  Check(sent.Contains("continue_release_submitted") && sent.Contains("\"click_required\":false") && child.calls==1,sent);
+  AgePrompt();Check(SessionTools.ContinueEndGame().Contains("continue_release_pending")&&child.calls==1,"repeat release");
+  actions[0]=screen.ContinueButtonPress_PrevMode;screen.m_isShowingRankChange=true;
+  SessionTools.ContinueEndGame();AgePrompt();SessionTools.ContinueEndGame();
+  Check(screen.exits==0,"released parent before child was ready");
+  var overlay=new ResultChild();actions.Add(overlay.OnClick);
+  SessionTools.ContinueEndGame();AgePrompt();SessionTools.ContinueEndGame();
+  Check(screen.exits==0 && overlay.calls==1,"did not isolate topmost child");
+  actions.RemoveAt(1);screen.m_isShowingRankChange=false;
+  SessionTools.ContinueEndGame();Check(screen.exits==0,"new page inherited release timer");
+  AgePrompt();SessionTools.ContinueEndGame();Check(screen.exits==1,"parent prompt not advanced");
+ }
+ static void CheckNotice(){
+  DialogManager.instance.m_loadingDialog=true;
+  Check(SessionTools.ContinueEndGame().Contains("dialog_transition"),"clicked while loading a dialog");
+  DialogManager.instance.m_loadingDialog=false;
+  DialogManager.instance.m_dialogRequests.Enqueue(new object());
+  Check(SessionTools.ContinueEndGame().Contains("end_game"),"deferred lobby dialog blocked results");
+  DialogManager.instance.m_dialogRequests.Clear();
+  var popup=new AlertPopup();DialogManager.instance.m_currentDialog=popup;
+  SessionTools.ResultDialogStatus();
+  GameState.over=false;SessionTools.ContinueEndGame();GameState.over=true;
+  GameMgr.spectator=true;SessionTools.ContinueEndGame();GameMgr.spectator=false;
+  popup.info.m_responseDisplay="CONFIRM_CANCEL";SessionTools.ContinueEndGame();popup.info.m_responseDisplay="OK";
+  popup.info.m_responseCallback=new object();SessionTools.ContinueEndGame();popup.info.m_responseCallback=null;
+  popup.m_hideListeners.Add(new object());SessionTools.ContinueEndGame();popup.m_hideListeners.Clear();
+  popup.info.m_okText="Buy";SessionTools.ContinueEndGame();popup.info.m_okText=null;
+  popup.m_confirmButton.gameObject.activeInHierarchy=true;SessionTools.ContinueEndGame();popup.m_confirmButton.gameObject.activeInHierarchy=false;
+  popup.m_showAnimState="IN_PROGRESS";SessionTools.ContinueEndGame();popup.m_showAnimState="FINISHED";
+  popup.m_updateInfo=new AlertPopup.PopupInfo();SessionTools.ContinueEndGame();popup.m_updateInfo=null;
+  Check(popup.presses==0,"interactive or incomplete dialog accepted");
+  var sent=SessionTools.ContinueEndGame();Check(sent.Contains("passive_result_notice") && popup.presses==1,sent);
+  SessionTools.ContinueEndGame();Check(popup.presses==1,"duplicate confirmation");
+  popup.info=new AlertPopup.PopupInfo();SessionTools.ContinueEndGame();Check(popup.presses==2,"next notice skipped");
+  DialogManager.instance.m_currentDialog=null;
+ }
  public static void Main(){
   var first=new Hearthstone.Progression.RewardScroll();UnityEngine.Object.views=new object[]{first};
   var a=Poll();Check(first.closes==1,"non-track quest reward was skipped");
@@ -84,6 +233,9 @@ public class Program {
   Check(incoming.closes==1&&!EndGameScreen.s_instance.m_isShowingTrackRewards,"next visible reward skipped because presenter flag cleared");
   Check(!(bool)continued["reward_presenter_showing"],"presenter/view mismatch not reproduced");
   UnityEngine.Object.views=new object[0];Check(!(bool)Poll()["found"],"empty reward queue was not released");
+  CheckCardBack();
+  CheckPrompt();
+  CheckNotice();
   SceneMgr.mode="HUB";Check(SessionTools.StartupState().Contains("HUB"),"lobby readiness depended on match/options state");
   SceneMgr.mode="TOURNAMENT";Check(SessionTools.StartupState().Contains("TOURNAMENT"),"deck scene not recognised");
   SceneMgr.mode="GAMEPLAY";Check(SessionTools.StartupState().Contains("GT_RANKED"),"live game type missing");

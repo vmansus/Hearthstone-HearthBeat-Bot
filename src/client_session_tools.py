@@ -61,7 +61,7 @@ def bound_game_info():
     if not client.is_alive():raise RuntimeError('Bound client changed')
     if _bound_info_reader is None or _bound_info_reader.pid!=client.pid:
         _bound_info_reader=ClientSessionTools(client.pid,client.executable,
-            data_root()/'ui/EmberArk.SessionTools.v34.dll','game_info')
+            data_root()/'ui/EmberArk.SessionTools.v35.dll','game_info')
     result=_bound_info_reader.execute()
     if not isinstance(result.get('finding_game'),bool):raise RuntimeError('Matching state unavailable')
     return result
@@ -79,7 +79,7 @@ def continue_bound_result():
     if not client.is_alive():raise RuntimeError('Bound client changed')
     if _bound_result_reader is None or _bound_result_reader.pid!=client.pid:
         _bound_result_reader=ClientSessionTools(client.pid,client.executable,
-            data_root()/'ui/EmberArk.SessionTools.v34.dll','continue_end_game')
+            data_root()/'ui/EmberArk.SessionTools.v35.dll','continue_end_game')
     result=_bound_result_reader.execute()
     import time
     from src.result_progress import ResultProgress
@@ -92,10 +92,23 @@ def continue_bound_result():
             PacketPublisher(data_root()/'runtime/end-result-latest.json').publish(dict(at=time.time(),**result))
             _bound_result_reader._last_result_audit_at=now
     except OSError:pass
+    if result.get('card_back_close_submitted') is True:
+        print('已请求关闭赛季卡背进度页，等待客户端切换页面。',flush=True)
     if result.get('reward_close_submitted') is True:
         print('已通过奖励弹窗正常关闭入口确认奖励，等待结算继续。',flush=True)
     if result.get('dialog_confirm_submitted') is True:
-        print('已确认“对手无法连接”错误弹窗，等待客户端返回结算。',flush=True)
+        if result.get('stage')=='passive_result_notice':
+            print('已请求关闭结算提示，等待客户端切换页面。',flush=True)
+        else:
+            print('已确认“对手无法连接”错误弹窗，等待客户端返回结算。',flush=True)
+    if result.get('continue_release_submitted') is True:
+        print('结算页仍显示“点击继续”，已通过当前页面的继续入口重试一次。',flush=True)
+    if result.get('stage')=='blocking_dialog' and result.get('state_changed'):
+        print('结算弹窗可能需要选择或确认，已暂停点击，请查看游戏窗口。',flush=True)
+    manual_choice=result.get('reward_wait_reason')=='manual_reward_choice_required'
+    if manual_choice and not getattr(progress,'manual_choice_reported',False):
+        print('结算奖励需要手动选择，程序不会代选。',flush=True)
+    progress.manual_choice_reported=manual_choice
     if result.get('click_required') is True:
         import click,time
         from get_screen import get_HS_hwnd
@@ -129,7 +142,7 @@ def enter_constructed_lobby():
     client=get_bound_client()
     if client is None:raise RuntimeError('未绑定炉石客户端')
     if _bound_lobby_reader is None or _bound_lobby_reader.pid!=client.pid:
-        _bound_lobby_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v34.dll','enter_constructed')
+        _bound_lobby_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v35.dll','enter_constructed')
     return _bound_lobby_reader.execute()
 
 
@@ -146,7 +159,7 @@ def open_bound_minion_abilities(source,option_id,skill_card_id):
             or _bound_skill_reader.argument!=argument):
         if _bound_skill_reader is not None:_bound_skill_reader.close()
         _bound_skill_reader=ClientSessionTools(client.pid,client.executable,
-            data_root()/'ui/EmberArk.SessionTools.v34.dll','open_minion_abilities',argument)
+            data_root()/'ui/EmberArk.SessionTools.v35.dll','open_minion_abilities',argument)
     return _bound_skill_reader.execute()
 
 
@@ -161,9 +174,9 @@ def bound_concede_step(command):
     client=get_bound_client()
     if client is None or not client.is_alive():raise RuntimeError('投降客户端绑定已失效')
     if command not in ('status','prepare','submit','existing_only','dismiss'):raise ValueError('Invalid concede command')
-    if (_bound_concede_reader is None or _bound_concede_reader.pid!=client.pid or _bound_concede_reader.argument!=command or _bound_concede_reader.dll_path.name!='EmberArk.SessionTools.v34.dll'):
+    if (_bound_concede_reader is None or _bound_concede_reader.pid!=client.pid or _bound_concede_reader.argument!=command or _bound_concede_reader.dll_path.name!='EmberArk.SessionTools.v35.dll'):
         if _bound_concede_reader is not None:_bound_concede_reader.close()
-        _bound_concede_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v34.dll','concede_menu_step',command)
+        _bound_concede_reader=ClientSessionTools(client.pid,client.executable,data_root()/'ui/EmberArk.SessionTools.v35.dll','concede_menu_step',command)
     result=_bound_concede_reader.execute()
     try:
         packet=dict(at=time.time(),command=command,**result)
