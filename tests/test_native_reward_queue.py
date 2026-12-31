@@ -13,9 +13,31 @@ using System.Reflection;
 using EmberArk.UiRead;
 public class SceneMgr { public static string mode="GAMEPLAY";public static SceneMgr Get()=>new SceneMgr(); public string GetMode()=>mode; }
 public class GameMgr { public static bool spectator; public static GameMgr Get()=>new GameMgr(); public bool IsSpectator()=>spectator;
- public string GetGameType(){if(SceneMgr.mode!="GAMEPLAY")throw new Exception("match not initialised");return "GT_RANKED";} }
+ public static string type="GT_RANKED";
+ public string GetGameType(){if(SceneMgr.mode!="GAMEPLAY")throw new Exception("match not initialised");return type;} }
 public class Options { public static object GetFormatType()=>throw new Exception("options not initialised"); }
-public class EndGameScreen { public static EndGameScreen s_instance=new EndGameScreen(); public bool m_shown=true; public bool m_isShowingTrackRewards=false; }
+public class GameState { public static bool over=true; public static GameState Get()=>new GameState(); public bool IsGameOver()=>over; }
+public class EndGameScreen {
+ public static EndGameScreen s_instance=new EndGameScreen(); public bool m_shown=true; public bool m_isShowingTrackRewards=false;
+ public GameObject gameObject=new GameObject(); public Hitbox m_hitbox=new Hitbox();
+ public bool m_isShowingRankedCardBackProgress;
+ public RankedCardBackProgressDisplay m_rankedCardBackProgress;
+ public void Closed(){m_isShowingRankedCardBackProgress=false;}
+}
+public class Hitbox {
+ public GameObject gameObject=new GameObject();
+ public UnityEngine.Collider GetComponent(Type type)=>new UnityEngine.Collider();
+}
+public class UIEvent {}
+public class AnimationState {public bool enabled=true;public string ActiveStateName="Idle";}
+public class RankedCardBackProgressDisplay {
+ public bool IsReady=true,m_isDebugShow=false;
+ public GameObject gameObject=new GameObject();
+ public Action m_closedCallback=EndGameScreen.s_instance.Closed;
+ public AnimationState m_fsm=new AnimationState();
+ public int clicks;
+ void OnClick(UIEvent evt){clicks++;}
+}
 public class GameObject { public bool activeInHierarchy=true; }
 public class RewardList { public bool ChooseOne; }
 public class Model { public RewardList RewardList=new RewardList(); }
@@ -24,6 +46,7 @@ public class Widget {
  public bool GetDataModel(int key,out Model value){value=model;return true;}
 }
 namespace UnityEngine {
+ public class Collider {public bool enabled=true;}
  public class Object { public static object[] views=new object[0]; public static object[] FindObjectsOfType(Type type)=>views; }
 }
 namespace Hearthstone.Progression {
@@ -42,6 +65,30 @@ public class Program {
   bool found=(bool)method.Invoke(null,new object[]{result});result["found"]=found;return result;
  }
  static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
+ static void Elapse(){
+  typeof(SessionTools).GetField("cardBackReadyAt",BindingFlags.Static|BindingFlags.NonPublic)
+    .SetValue(null,System.Diagnostics.Stopwatch.GetTimestamp()-3L*System.Diagnostics.Stopwatch.Frequency);
+ }
+ static void CheckCardBack(){
+  var screen=EndGameScreen.s_instance;
+  screen.m_isShowingRankedCardBackProgress=true;
+  var view=screen.m_rankedCardBackProgress=new RankedCardBackProgressDisplay();
+  var first=SessionTools.ContinueEndGame();
+  Check(first.Contains("ranked_card_back_progress") && first.Contains("\"click_required\":false") && view.clicks==0,first);
+  Elapse();GameState.over=false;SessionTools.ContinueEndGame();GameState.over=true;
+  Elapse();GameMgr.spectator=true;SessionTools.ContinueEndGame();GameMgr.spectator=false;
+  Elapse();GameMgr.type="GT_CASUAL";SessionTools.ContinueEndGame();GameMgr.type="GT_RANKED";
+  Elapse();view.m_closedCallback=new EndGameScreen().Closed;SessionTools.ContinueEndGame();view.m_closedCallback=screen.Closed;
+  Elapse();view.IsReady=false;SessionTools.ContinueEndGame();view.IsReady=true;
+  SessionTools.ContinueEndGame();Check(view.clicks==0,"card back clicked before stable ranked result");
+  Elapse();var sent=SessionTools.ContinueEndGame();
+  Check(view.clicks==1&&sent.Contains("card_back_close_submitted"),sent);
+  Elapse();Check(SessionTools.ContinueEndGame().Contains("card_back_close_pending")&&view.clicks==1,"repeated close");
+  var next=screen.m_rankedCardBackProgress=new RankedCardBackProgressDisplay();
+  SessionTools.ContinueEndGame();Check(next.clicks==0,"next display inherited previous timer");
+  Elapse();SessionTools.ContinueEndGame();Check(next.clicks==1,"next display remained blocked");
+  next.m_closedCallback();
+ }
  public static void Main(){
   var first=new Hearthstone.Progression.RewardScroll();UnityEngine.Object.views=new object[]{first};
   var a=Poll();Check(first.closes==1,"non-track quest reward was skipped");
@@ -84,6 +131,7 @@ public class Program {
   Check(incoming.closes==1&&!EndGameScreen.s_instance.m_isShowingTrackRewards,"next visible reward skipped because presenter flag cleared");
   Check(!(bool)continued["reward_presenter_showing"],"presenter/view mismatch not reproduced");
   UnityEngine.Object.views=new object[0];Check(!(bool)Poll()["found"],"empty reward queue was not released");
+  CheckCardBack();
   SceneMgr.mode="HUB";Check(SessionTools.StartupState().Contains("HUB"),"lobby readiness depended on match/options state");
   SceneMgr.mode="TOURNAMENT";Check(SessionTools.StartupState().Contains("TOURNAMENT"),"deck scene not recognised");
   SceneMgr.mode="GAMEPLAY";Check(SessionTools.StartupState().Contains("GT_RANKED"),"live game type missing");

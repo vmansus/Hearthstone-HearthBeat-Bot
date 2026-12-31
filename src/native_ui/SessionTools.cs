@@ -211,6 +211,10 @@ namespace EmberArk.UiRead {
                 panels["reward_instance"]=reward==null?null:(object)reward.GetHashCode();
                 result["screen_instance"]=screen==null?null:(object)screen.GetHashCode();
                 result["panels"]=panels;
+                if(panels["m_isShowingRankedCardBackProgress"] is bool cardBack && cardBack){
+                    ContinueCardBack(screen,result,ready && over && !solo && Convert.ToString(Call(manager,"GetGameType"))=="GT_RANKED");
+                    return Json(result);
+                }
                 if(ready){
                     result["game_over"]=true;result["stage"]="end_game";result["click_required"]=true;
                     int height=Convert.ToInt32(Get(Find("UnityEngine.Screen"),"height"));
@@ -219,6 +223,51 @@ namespace EmberArk.UiRead {
                 }
                 return Json(result);
             }catch(Exception e){return "{\"error\":"+Q(e.GetBaseException().Message)+"}";}
+        }
+        // The seasonal progress view owns the release listener. It must finish
+        // its own closing animation before the parent can display more rewards.
+        static WeakReference cardBackView;
+        static long cardBackReadyAt;
+        static bool cardBackSubmitted;
+        static void ContinueCardBack(object screen,Dictionary<string,object> result,bool eligible){
+            result["stage"]="ranked_card_back_progress";
+            result["click_required"]=false;
+            result["ready"]=false;
+            var view=Get(screen,"m_rankedCardBackProgress");
+            if(view==null||view.GetType().FullName!="RankedCardBackProgressDisplay")return;
+            if(!ReferenceEquals(cardBackView?.Target,view)){
+                cardBackView=new WeakReference(view);
+                cardBackReadyAt=0;
+                cardBackSubmitted=false;
+            }
+            if(cardBackSubmitted){result["card_back_close_pending"]=true;return;}
+            var fsm=Get(view,"m_fsm");
+            result["card_back_state"]=Get(fsm,"ActiveStateName");
+            if(!eligible || !(Get(screen,"m_shown") is bool shown && shown)
+                || !(Get(view,"m_isDebugShow") is bool debug && !debug)
+                || !(Get(view,"m_closedCallback") is Action closed && ReferenceEquals(closed.Target,screen))
+                || !(Get(Get(view,"gameObject"),"activeInHierarchy") is bool active && active)
+                || !(Get(view,"IsReady") is bool ready && ready)
+                || !(Get(fsm,"enabled") is bool enabled && enabled)
+                || String.IsNullOrEmpty(Convert.ToString(result["card_back_state"]))){
+                cardBackReadyAt=0;
+                return;
+            }
+            // Let the entrance and progress animation settle. Never spend the
+            // one release during the initial animation or reset it on a poll.
+            long now=System.Diagnostics.Stopwatch.GetTimestamp();
+            if(cardBackReadyAt==0){cardBackReadyAt=now;return;}
+            if(now-cardBackReadyAt<2*System.Diagnostics.Stopwatch.Frequency)return;
+            var handler=ReflectionMetadata.Method(view.GetType(),"OnClick",new object[]{null});
+            if(handler==null||handler.IsStatic||handler.ReturnType!=typeof(void)
+                ||handler.GetParameters()[0].ParameterType.Name!="UIEvent"){
+                result["card_back_wait_reason"]="close_handler_unavailable";
+                return;
+            }
+            cardBackSubmitted=true;
+            handler.Invoke(view,new object[]{null});
+            result["handled"]=true;
+            result["card_back_close_submitted"]=true;
         }
         static object confirmedResultDialog,confirmedResultInfo;
         static bool TryResultDialog(Dictionary<string,object> result){
