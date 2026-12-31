@@ -205,5 +205,15 @@ class CombatSequenceTests(unittest.TestCase):
         flow._advance_attack(self.before,1)
         self.assertIs(flow.pending_attack,self.sequence)
 
+    def test_selected_play_zone_attacker_may_remain_held_during_target_selection(self):
+        self.selected();self.ui['held_card']=dict(entity_id='10',zone='PLAY')
+        self.tick()
+        self.clicks.click_live_entity.assert_called_once_with('20')
+
+    def test_held_attacker_without_network_selection_is_not_reclicked(self):
+        self.ui['held_card']=dict(entity_id='10',zone='PLAY')
+        self.tick();self.tick(2)
+        self.clicks.click_live_entity.assert_not_called()
+
 
 if __name__=='__main__':unittest.main()

@@ -49,6 +49,11 @@ class CombatSequence:
             # Unknown delivery is not permission to reselect/cancel the source.
             return False
 
+    def _holding_source(self, ui):
+        held=ui.get('held_card')
+        return (isinstance(held,dict) and held.get('zone')=='PLAY'
+                and identity(held.get('entity_id'))==identity(self.adapted.source_entity_id))
+
     def advance(self, reader, clicks, geometry, now):
         if self.blocked:return 'attack_input_unconfirmed'
         if now-self.began > 10:
@@ -62,7 +67,8 @@ class CombatSequence:
         if (ui.get('width'), ui.get('height')) != geometry.size:return 'client_animation_pending'
         if (ui.get('is_my_turn') is not True or ui.get('game_ready') is not True
                 or ui.get('input_enabled') is not True or ui.get('game_busy')
-                or ui.get('held_card') or (ui.get('choice') or {}).get('shown')):
+                or (ui.get('held_card') and not self._holding_source(ui))
+                or (ui.get('choice') or {}).get('shown')):
             return 'client_animation_pending'
         source_id = self.adapted.source_entity_id
         target_id = self.adapted.target_entity_id
@@ -80,7 +86,7 @@ class CombatSequence:
             if self.target_attempts >= 3 or now-self.last_sent < .75*2**(self.target_attempts-1):
                 return 'waiting_result'
         elif not selected:
-            if ui.get('target_mode'):return 'waiting_attack_selection'
+            if ui.get('target_mode') or self._holding_source(ui):return 'waiting_attack_selection'
             if self.source_attempts >= 3:return 'waiting_attack_selection'
             if self.source_attempts and now-self.last_sent < .75*2**(self.source_attempts-1):
                 return 'waiting_attack_selection'
@@ -89,7 +95,8 @@ class CombatSequence:
             ui = reader.snapshot(0)
             if ((ui.get('width'), ui.get('height')) != geometry.size
                     or ui.get('is_my_turn') is not True or ui.get('game_busy')
-                    or ui.get('input_enabled') is not True or ui.get('held_card')
+                    or ui.get('input_enabled') is not True
+                    or (ui.get('held_card') and not self._holding_source(ui))
                     or (ui.get('choice') or {}).get('shown')):
                 return 'client_animation_pending'
             selected = identity(ui.get('selected_source'))
