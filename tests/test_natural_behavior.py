@@ -163,6 +163,12 @@ class NaturalBehaviorTests(unittest.TestCase):
   self.assertTrue(all(call.args[-1]=='right' for call in self.inputs.click.call_args_list))
   self.assertIsNotNone(self.behavior.pending_reply)
 
+ def test_invalid_cached_emote_packet_does_not_break_pending_reply(self):
+  self.observe_reply()
+  for packet in ('invalid',dict(instance='game',clock=101,ages=[])):
+   self.behavior._observe_opponent(dict(opponent_emotes=packet),self.options,2)
+  self.assertIsNone(self.behavior.pending_reply['due'])
+
  def test_budget_exhaustion_does_not_add_reply_queries(self):
   self.observe_reply();self.behavior.emote_count=self.options.natural_emote_max_per_game
   self.behavior.next_at=100;self.reader.reset_mock();self.clock=5

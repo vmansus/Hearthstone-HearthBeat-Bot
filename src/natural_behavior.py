@@ -32,6 +32,7 @@ class NaturalBehavior:
         # queued/playing plateau, not a displayed message we may reply to yet.
         # Start a full local delay only after observing that plateau end.
         packet=ui.get('opponent_emotes') or {}
+        if not isinstance(packet,dict) or not isinstance(packet.get('ages'),dict):return
         pending=self.pending_reply
         if (pending and pending['due'] is None
                 and packet.get('instance')==self.opponent_emotes.instance
