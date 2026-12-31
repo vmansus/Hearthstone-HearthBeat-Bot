@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime,timezone
 from pathlib import Path
 import sqlite3
+import json
 
 
 def utc_now():return datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -26,7 +27,11 @@ class StatisticsStore:
                     client_key TEXT NOT NULL,mode TEXT NOT NULL,star_level INTEGER,
                     stars INTEGER,legend_rank INTEGER,updated_at TEXT NOT NULL,source TEXT NOT NULL,
                     PRIMARY KEY(client_key,mode));
-                PRAGMA user_version=1;
+                CREATE TABLE IF NOT EXISTS account_progress(
+                    client_key TEXT PRIMARY KEY,gold INTEGER,pass_level INTEGER,track_id INTEGER,
+                    gold_updated_at TEXT,pass_updated_at TEXT,observed_at TEXT NOT NULL,
+                    errors TEXT NOT NULL,source TEXT NOT NULL);
+                PRAGMA user_version=2;
             ''')
 
     @contextmanager
@@ -88,10 +93,39 @@ class StatisticsStore:
                 deck['win_rate']=round(100*deck['wins']/deck['games'],1) if deck['games'] else None
                 decks.append(deck)
             ranks=[dict(row) for row in db.execute('SELECT * FROM ranks '+where+' ORDER BY mode',params)]
+            account=db.execute('SELECT * FROM account_progress WHERE client_key=?',(client_key,)).fetchone() if client_key else None
+            account=dict(account) if account else None
+            if account:account['errors']=json.loads(account['errors'])
         games=sum(x['games'] for x in decks);wins=sum(x['wins'] for x in decks)
         return dict(decks=decks,ranks=ranks,games=games,wins=wins,
             losses=sum(x['losses'] for x in decks),draws=sum(x['draws'] for x in decks),
-            win_rate=round(100*wins/games,1) if games else None)
+            win_rate=round(100*wins/games,1) if games else None,account=account)
+
+    def update_account(self,client_key,snapshot):
+        # A missing value is not zero. Preserve last-known data, including its
+        # original timestamp, while recording which current fields are stale.
+        gold=snapshot.get('gold');level=snapshot.get('pass_level');track=snapshot.get('track_id')
+        if gold is not None and (type(gold) is not int or not 0<=gold<=2**53-1):
+            raise ValueError('Invalid gold balance')
+        if level is not None and (type(level) is not int or level<0 or type(track) is not int or track<=0):
+            raise ValueError('Invalid reward track')
+        errors=dict(snapshot.get('errors') or {})
+        for field,value in (('gold',gold),('pass_level',level)):
+            if value is None:errors.setdefault(field,'cache_unavailable')
+            else:errors.pop(field,None)
+        now=utc_now()
+        with self.connect() as db:
+            db.execute('''INSERT INTO account_progress VALUES(?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(client_key) DO UPDATE SET
+                gold=COALESCE(excluded.gold,account_progress.gold),
+                pass_level=COALESCE(excluded.pass_level,account_progress.pass_level),
+                track_id=COALESCE(excluded.track_id,account_progress.track_id),
+                gold_updated_at=COALESCE(excluded.gold_updated_at,account_progress.gold_updated_at),
+                pass_updated_at=COALESCE(excluded.pass_updated_at,account_progress.pass_updated_at),
+                observed_at=excluded.observed_at,errors=excluded.errors,source=excluded.source''',
+                (client_key,gold,level,track if level is not None else None,
+                 now if gold is not None else None,now if level is not None else None,now,
+                 json.dumps(errors,ensure_ascii=False),'client_cache'))
 
 
 def rank_label(rank):
@@ -104,3 +138,16 @@ def rank_label(rank):
     number=10-(level-1)%10
     stars=rank.get('stars')
     return f'{league} {number}'+(f' · {stars}/3 星' if stars is not None else '')
+
+
+def account_labels(account):
+    account=account or {}
+    result={}
+    for field,timestamp in (('pass_level','pass_updated_at'),('gold','gold_updated_at')):
+        value=account.get(field)
+        result[field]=(f'等级 {value}' if field=='pass_level' else f'{value:,}') if value is not None else '尚未读取'
+        updated=account.get(timestamp)
+        note=('更新于 '+datetime.fromisoformat(updated).astimezone().strftime('%m-%d %H:%M:%S')) if updated else '启动后及每局结算后自动刷新'
+        if (account.get('errors') or {}).get(field):note+=' · 刷新暂不可用'
+        result[field+'_note']=note
+    return result

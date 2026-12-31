@@ -28,7 +28,8 @@ class NativeBridgeTests(unittest.TestCase):
 
     def test_readers_do_not_compile_or_patch_managed_update_methods(self):
         from src.client_rank_reader import SOURCE as rank
-        for source in (SOURCE,rank,BRIDGE):
+        from src.client_account_reader import SOURCE as account
+        for source in (SOURCE,rank,account,BRIDGE):
             self.assertNotIn('mono_compile_method',source)
             self.assertNotIn("utf('Update')",source)
         self.assertIn("mono.getExportByName('mono_runtime_invoke')",BRIDGE)

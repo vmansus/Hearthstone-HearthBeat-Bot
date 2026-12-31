@@ -1026,7 +1026,8 @@ def main(argv):
                 foreground_after=int(ctypes.windll.user32.GetForegroundWindow()) if os.name=='nt' else None,
                 tabs=[app.notebook.tab(tab,'text') for tab in app.notebook.tabs()],
                 deck_rows=len(app.statistics_panel.table.get_children()),
-                values={key:value.get() for key,value in app.statistics_panel.values.items()})
+                values={key:value.get() for key,value in app.statistics_panel.values.items()},
+                account_values={key:value.get() for key,value in app.statistics_panel.account_values.items()})
             if os.name=='nt':
                 owner=ctypes.c_ulong()
                 ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(report['foreground_after']),ctypes.byref(owner))

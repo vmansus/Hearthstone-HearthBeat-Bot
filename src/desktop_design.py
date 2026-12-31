@@ -226,7 +226,7 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     body = ttk.Frame(shell); body.pack(side='left', fill='both', expand=True)
     header = ttk.Frame(body, padding=(24, 24, 24, 16)); header.pack(fill='x')
     app.page_title = tk.StringVar(value='统计总览')
-    app.page_description = tk.StringVar(value='段位、胜率与每一套卡组的表现。')
+    app.page_description = tk.StringVar(value='段位、胜率、通行证等级与金币余额。')
     title = ttk.Frame(header); title.pack(side='left', fill='x', expand=True)
     ttk.Label(title, textvariable=app.page_title, style='PageTitle.TLabel').pack(anchor='w')
     ttk.Label(title, textvariable=app.page_description, style='Muted.TLabel').pack(anchor='w', pady=(6,0))
@@ -259,7 +259,7 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     build_rank_hold_page(app,notebook)
     build_updates_page(app,notebook)
     labels = ('统计总览', '自动对战', '客户端与定时', '自然操作', '段位保持', '程序更新')
-    descriptions = ('段位、胜率与每一套卡组的表现。', '配置对战行为，随时查看运行进展。',
+    descriptions = ('段位、胜率、通行证等级与金币余额。', '配置对战行为，随时查看运行进展。',
                     '选择客户端、卡组与每天的运行时段。', '出牌优先，空闲时更自然。', '保持钻石1，并在匹配前保护传说晋级边界。', '后台准备新版，在对局结束后切换。')
     buttons = []
     for index, text in enumerate(labels):
