@@ -97,7 +97,18 @@ def continue_bound_result():
     if result.get('reward_close_submitted') is True:
         print('已通过奖励弹窗正常关闭入口确认奖励，等待结算继续。',flush=True)
     if result.get('dialog_confirm_submitted') is True:
-        print('已确认“对手无法连接”错误弹窗，等待客户端返回结算。',flush=True)
+        if result.get('stage')=='passive_result_notice':
+            print('已请求关闭结算提示，等待客户端切换页面。',flush=True)
+        else:
+            print('已确认“对手无法连接”错误弹窗，等待客户端返回结算。',flush=True)
+    if result.get('continue_release_submitted') is True:
+        print('结算页仍显示“点击继续”，已通过当前页面的继续入口重试一次。',flush=True)
+    if result.get('stage')=='blocking_dialog' and result.get('state_changed'):
+        print('结算弹窗可能需要选择或确认，已暂停点击，请查看游戏窗口。',flush=True)
+    manual_choice=result.get('reward_wait_reason')=='manual_reward_choice_required'
+    if manual_choice and not getattr(progress,'manual_choice_reported',False):
+        print('结算奖励需要手动选择，程序不会代选。',flush=True)
+    progress.manual_choice_reported=manual_choice
     if result.get('click_required') is True:
         import click,time
         from get_screen import get_HS_hwnd

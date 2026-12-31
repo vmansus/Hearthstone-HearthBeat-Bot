@@ -38,6 +38,23 @@ class ResultProgressTests(unittest.TestCase):
   for now in (0,30,60,90):
    state=p.observe(dict(scene='GAMEPLAY',game_over=True,stage='reward_scroll',screen_instance=7,reward_close_sequence=now+1,reward_close_confirmed=False),now)
   self.assertTrue(state['result_timed_out'])
+ def test_dialog_chain_holds_parent_input_until_last_transition_finishes(self):
+  p=ResultProgress()
+  for now,packet in enumerate([dict(dialog_confirm_submitted=True),dict(stage='dialog_transition'),
+                              dict(dialog_confirmation_pending=True),dict(click_required=True)]):
+   p.wait_for_rewards(packet,now)
+   self.assertTrue(packet['reward_pending'])
+   self.assertFalse(packet['click_required'])
+  clean=dict(click_required=True)
+  p.wait_for_rewards(clean,4)
+  self.assertTrue(clean['click_required'])
+ def test_fallback_request_is_not_proof_of_page_change(self):
+  p=ResultProgress();packet=self.packet();p.observe(packet,0)
+  for t in (0,1,2):p.submitted(t)
+  packet.update(continue_owner='ResultChild',continue_release_submitted=True)
+  self.assertFalse(p.observe(packet,5)['state_changed'])
+  self.assertFalse(p.can_click(6))
+  self.assertTrue(p.observe(packet,90)['result_timed_out'])
  def test_unchanged_blocked_reward_in_menu_still_times_out(self):
   p=ResultProgress();packet=dict(scene='TOURNAMENT',stage='reward_scroll',reward_pending=True)
   p.observe(packet,0);self.assertTrue(p.observe(packet,90)['result_timed_out'])

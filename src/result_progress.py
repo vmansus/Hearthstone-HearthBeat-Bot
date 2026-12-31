@@ -6,7 +6,9 @@ class ResultProgress:
   self.reward_quiet_until=None
   self.reward_sequence=None
  def wait_for_rewards(self,packet,now):
-  if packet.get('reward_pending') or packet.get('reward_close_submitted'):
+  if (packet.get('reward_pending') or packet.get('reward_close_submitted')
+      or packet.get('dialog_confirm_submitted') or packet.get('dialog_confirmation_pending')
+      or packet.get('stage')=='dialog_transition'):
    self.reward_quiet_until=now+2.
    packet['reward_pending']=True
   elif self.reward_quiet_until is not None:
