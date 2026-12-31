@@ -26,9 +26,24 @@ class NaturalBehavior:
         event=self.opponent_emotes.observe(ui.get('opponent_emotes'))
         if previous_instance!=self.opponent_emotes.instance:self.pending_reply=None
         if event is not None:
-            due=now+max(0.,options.natural_reply_delay_seconds-event['age'])
             name=event['emote'] if options.natural_reply_emote=='same' else options.natural_reply_emote
-            self.pending_reply=dict(due=due,expires=now+max(0.,30-event['age']),emote=name)
+            self.pending_reply=dict(due=None,expires=now+max(0.,30-event['age']),emote=name,kind=event['kind'])
+        # This is time since opposing speech FINISHED. Zero can be a whole
+        # queued/playing plateau, not a displayed message we may reply to yet.
+        # Start a full local delay only after observing that plateau end.
+        packet=ui.get('opponent_emotes') or {}
+        if not isinstance(packet,dict) or not isinstance(packet.get('ages'),dict):return
+        pending=self.pending_reply
+        if (pending and pending['due'] is None
+                and packet.get('instance')==self.opponent_emotes.instance
+                and packet.get('clock')==self.opponent_emotes.last_clock):
+            age=(packet.get('ages') or {}).get(pending['kind'])
+            if type(age) in (float,int) and math.isfinite(age) and .1<age<=30:
+                pending['due']=now+options.natural_reply_delay_seconds
+
+    def _reply_due(self,now):
+        return (self.pending_reply is not None and self.pending_reply['due'] is not None
+                and now>=self.pending_reply['due'] and now<self.pending_reply['expires'])
 
     def _point(self,card,geometry):
         if not isinstance(card,dict) or card.get('active') is not True:return None
@@ -86,8 +101,8 @@ class NaturalBehavior:
             self.next_at=now+self.rng.uniform(*FREQUENCIES[options.natural_frequency])
         poll_due=now>=self.next_reply_poll
         reply_poll=options.natural_reply_enabled and self.emote_count<options.natural_emote_max_per_game and poll_due
-        reply_due=self.pending_reply is not None and now>=self.pending_reply['due'] and poll_due
-        proactive_due=options.natural_emote_enabled and now>=self.next_emote_at and turn>2 and now-self.turn_seen_at>=1 and poll_due
+        reply_due=self._reply_due(now) and poll_due
+        proactive_due=self.pending_reply is None and options.natural_emote_enabled and now>=self.next_emote_at and turn>2 and now-self.turn_seen_at>=1 and poll_due
         budget=self.emote_count<options.natural_emote_max_per_game and now>=self.next_emote_at
         if now<self.next_at and self.phase!='emote' and not reply_poll and not (budget and (reply_due or proactive_due)):return
         geometry=self.window_reader();ui=self.reader.snapshot(0)
@@ -103,6 +118,10 @@ class NaturalBehavior:
             self._close_menu(geometry,ui);self.next_at=max(self.next_at,now+1);return
         if self.phase=='emote':
             menu=ui.get('emotes') or {}
+            if self.pending_reply is not None:
+                # A new opponent event takes priority over an unsent menu.
+                # No emote was sent, so restore its unspent cooldown budget.
+                self._close_menu(geometry,ui);self.next_emote_at=now;return
             enabled=options.natural_reply_enabled if self.emote_reason=='reply' else options.natural_emote_enabled
             if not enabled or self.emote_count>=options.natural_emote_max_per_game or now>=self.deadline or menu.get('blocked'):
                 self._close_menu(geometry,ui);return
@@ -111,13 +130,15 @@ class NaturalBehavior:
             point=self._point(choices[0],geometry) if len(choices)==1 else None
             if point is None:self._close_menu(geometry,ui);return
             self.inputs.click(geometry.handle,point,'left');self.phase=None
+            print('自然表情已提交：'+self.emote_name+'（'+('回应对手' if self.emote_reason=='reply' else '主动互动')+'）',flush=True)
             self.sent_emote=True;self.emote_count+=1
             self.next_emote_at=now+options.natural_emote_interval_seconds
             return
         # A pre-existing menu belongs to another operation/user.
         if (ui.get('emotes') or {}).get('shown'):
             self.next_at=max(self.next_at,now+1);return
-        reply_due=self.pending_reply is not None and now>=self.pending_reply['due'] and now<self.pending_reply['expires']
+        reply_due=self._reply_due(now)
+        proactive_due=proactive_due and self.pending_reply is None
         if budget and not (ui.get('emotes') or {}).get('blocked') and (reply_due or proactive_due):
             point=self._point(ui.get('hero'),geometry)
             if point:

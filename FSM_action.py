@@ -884,6 +884,7 @@ def _tick_natural_behavior(snapshot):
         busy=(concede_attempted_at is not None or shutdown_event.is_set()
               or (flow is not None and (getattr(flow,'pending_result',None) is not None
                   or getattr(flow,'pending_suboption',None) is not None
+                  or getattr(flow,'pending_attack',None) is not None
                   or (getattr(flow,'special_actions',None) is not None and flow.special_actions.pending is not None))))
         _natural_behavior.safe_tick(snapshot,options,busy=busy)
     except Exception:
@@ -949,6 +950,10 @@ def run_automatic_battle_step():
             "game_animation_or_transition": "等待游戏进入我方行动阶段。",
             "player_action_ui_not_ready": "等待我方回合按钮可用。",
             "waiting_result": "等待游戏确认上一动作。",
+            "waiting_attack_selection": "等待攻击者选中及合法目标就绪，尚未重复点击。",
+            "attack_input_unconfirmed": "攻击尚未获确认，已停止重复点击，等待状态更新。",
+            "attack_selection_conflict": "当前选中对象与推荐攻击者不同，等待状态同步。",
+            "attack_client_changed": "攻击期间客户端窗口已变化，未继续发送旧操作。",
             "waiting_box_option": "等待盒子更新当前可操作选项。",
             "component_transport_disconnected": "盒子采集连接已断开，正在重新连接；尚未提交出牌。",
             "component_transport_blocked": "盒子采集自动重连已暂停，请查看上方错误原因；尚未提交出牌。",

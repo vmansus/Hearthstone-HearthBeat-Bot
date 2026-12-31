@@ -102,9 +102,12 @@ class NaturalBehaviorTests(unittest.TestCase):
   self.observe_reply();self.clock=4
   self.ui['opponent_emotes']=dict(instance='game',clock=104,ages={'THANKS':3})
   self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_not_called()
+  self.clock=7;self.ui['opponent_emotes']=dict(instance='game',clock=107,ages={'THANKS':6})
+  self.behavior.tick(self.state,self.options)
   self.inputs.click.assert_called_once_with(5,(500,500),'right')
   self.ui['emotes']=dict(shown=True,blocked=False,options=[dict(type='THANKS',active=True,point=dict(x=300,y=350,z=20))])
-  self.clock=4.1;self.behavior.tick(self.state,self.options)
+  self.clock=7.1;self.behavior.tick(self.state,self.options)
   self.assertEqual(self.behavior.emote_count,1)
   self.ui['emotes']['shown']=False;self.clock=20
   self.ui['opponent_emotes']=dict(instance='game',clock=120,ages={'THANKS':19})
@@ -125,6 +128,46 @@ class NaturalBehaviorTests(unittest.TestCase):
   self.behavior.tick(self.state,self.options)
   self.clock=.1;self.behavior.tick(self.state,self.options)
   self.reader.snapshot.assert_not_called()
+
+ def test_playing_zero_timer_never_triggers_reply_or_proactive_emote(self):
+  self.observe_reply();self.options=replace(self.options,natural_emote_enabled=True)
+  for now in (4,8,12):
+   self.clock=now;self.ui['opponent_emotes']=dict(instance='game',clock=100+now,ages={'THANKS':0})
+   self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_not_called();self.assertIsNone(self.behavior.pending_reply['due'])
+  self.clock=13;self.ui['opponent_emotes']=dict(instance='game',clock=113,ages={'THANKS':.5})
+  self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.behavior.pending_reply['due'],16)
+  self.inputs.click.assert_not_called()
+  self.clock=16;self.ui['opponent_emotes']=dict(instance='game',clock=116,ages={'THANKS':3.5})
+  self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_called_once_with(5,(500,500),'right')
+  self.assertEqual(self.behavior.emote_reason,'reply')
+
+ def test_late_event_still_gets_full_configured_delay(self):
+  self.options=replace(self.options,natural_reply_enabled=True)
+  self.behavior._observe_opponent(dict(opponent_emotes=dict(instance='g',clock=100,ages={})),self.options,0)
+  self.behavior._observe_opponent(dict(opponent_emotes=dict(instance='g',clock=110,ages={'THANKS':5})),self.options,10)
+  self.assertEqual(self.behavior.pending_reply['due'],13)
+  self.assertFalse(self.behavior._reply_due(12.9));self.assertTrue(self.behavior._reply_due(13))
+
+ def test_opponent_event_cancels_unsent_proactive_menu_without_spending_budget(self):
+  self.options=replace(self.options,natural_reply_enabled=True,natural_emote_enabled=True)
+  self.ui['opponent_emotes']=dict(instance='game',clock=100,ages={})
+  self.open_emote()
+  self.clock=20.2;self.ui['opponent_emotes']=dict(instance='game',clock=101,ages={'WOW':0})
+  self.behavior.tick(self.state,self.options)
+  self.assertIsNone(self.behavior.phase)
+  self.assertEqual(self.behavior.emote_count,0)
+  self.assertEqual(self.behavior.next_emote_at,20.2)
+  self.assertTrue(all(call.args[-1]=='right' for call in self.inputs.click.call_args_list))
+  self.assertIsNotNone(self.behavior.pending_reply)
+
+ def test_invalid_cached_emote_packet_does_not_break_pending_reply(self):
+  self.observe_reply()
+  for packet in ('invalid',dict(instance='game',clock=101,ages=[])):
+   self.behavior._observe_opponent(dict(opponent_emotes=packet),self.options,2)
+  self.assertIsNone(self.behavior.pending_reply['due'])
 
  def test_budget_exhaustion_does_not_add_reply_queries(self):
   self.observe_reply();self.behavior.emote_count=self.options.natural_emote_max_per_game
