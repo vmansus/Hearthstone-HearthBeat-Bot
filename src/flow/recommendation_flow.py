@@ -59,6 +59,7 @@ class RecommendationFlow:
         self.waiting_since = None
         self.pending_result = None
         self.pending_suboption = None
+        self.pending_attack = None
         self.special_actions=None
 
     def observe_opponent_turn(self,state):
@@ -69,6 +70,7 @@ class RecommendationFlow:
             special.record('cancelled',pending,reason='opponent_turn')
             special.pending=None
         self.pending_suboption=None
+        self.pending_attack=None
         if self.pending_result is not None and self.pending_result[0].action==ActionKind.END_TURN:
             print('自动结束回合：已观察到游戏切换回合。',flush=True)
         self.pending_result=None
@@ -79,9 +81,12 @@ class RecommendationFlow:
             state, revision = self.state_supplier()
             timeline=(getattr(state,'game_generation',None),getattr(state,'timeline_generation',0))
             if getattr(self,'_timeline_key',timeline)!=timeline:
-                self.pending_result=None;self.pending_suboption=None
+                self.pending_result=None;self.pending_suboption=None;self.pending_attack=None
                 self._clear_waiting();self.consumed=ConsumedActionStore()
             self._timeline_key=timeline
+            if self.pending_attack is not None:
+                if self.stopped():return FlowStepResult(FlowStepStatus.OBSERVE,'stopped')
+                return self._advance_attack(state,revision)
             special=getattr(self,'special_actions',None)
             if special is not None:
                 if self.stopped():return FlowStepResult(FlowStepStatus.OBSERVE,'stopped')
@@ -245,6 +250,14 @@ class RecommendationFlow:
                         self.pending_suboption=None
                         raise
                     return FlowStepResult(FlowStepStatus.OBSERVE,'waiting_result')
+                clicks=getattr(getattr(self.controller,'executor',None),'click',None)
+                live=getattr(clicks,'__dict__',{})
+                if (proposed.action==ActionKind.ATTACK and live.get('ui_reader') is not None
+                        and live.get('message_input') is not None):
+                    from src.combat_sequence import CombatSequence
+                    self.pending_attack=CombatSequence(proposed,adapted,current_frame,fresh_state,
+                        fresh_revision,key,self.clock())
+                    return self._advance_attack(fresh_state,fresh_revision)
                 result = self.controller.execute(adapted.manual_action, fresh_state)
             if os.environ.get("HS_MESSAGE_TRACE") == "1":
                 print(f"recommendation:result:{time.time():.3f}:"
@@ -290,6 +303,36 @@ class RecommendationFlow:
             return FlowStepResult(
                 FlowStepStatus.RETRY,
                 f"{type(exc).__name__}:{exc}")
+
+    def _advance_attack(self,state,revision):
+        sequence=self.pending_attack
+        if not sequence.same_turn(state):
+            self.pending_attack=None
+            return FlowStepResult(FlowStepStatus.OBSERVE,'opponent_turn')
+        if (revision>sequence.revision and self._postcondition(sequence.adapted.postcondition,
+                sequence.before,state,sequence.adapted.source_entity_id,sequence.adapted.target_entity_id)):
+            self.consumed.mark_consumed(sequence.key)
+            self._set_waiting(sequence.proposed,sequence.frame)
+            self.pending_attack=None
+            return FlowStepResult(FlowStepStatus.OBSERVE,'waiting_recommendation_update')
+        if self.readiness is not None:
+            ready,reason=self.readiness(state)
+            if not ready:return FlowStepResult(FlowStepStatus.OBSERVE,reason)
+        clicks=self.controller.executor.click
+        window_reader=getattr(self.capture,'window_reader',None)
+        geometry=(window_reader() if window_reader is not None
+                  else clicks.read_window_geometry(clicks.get_HS_hwnd()))
+        if geometry.handle!=sequence.frame.window_geometry.handle:
+            self.pending_attack=None
+            return FlowStepResult(FlowStepStatus.OBSERVE,'attack_client_changed')
+        with self.action_context(geometry):
+            if sequence.frame.pixels is None and sequence.phase!='target_pending':
+                frame=self.capture.capture()
+                if self._action_signature(frame)!=self._action_signature(sequence.frame):
+                    if sequence.cancel_selection(clicks.ui_reader,clicks,geometry):self.pending_attack=None
+                    return FlowStepResult(FlowStepStatus.OBSERVE,'waiting_box_option')
+            reason=sequence.advance(clicks.ui_reader,clicks,geometry,self.clock())
+        return FlowStepResult(FlowStepStatus.OBSERVE,reason)
 
     def _verify_result(self, proposed, adapted, before_frame, before_state,
                        before_revision):
