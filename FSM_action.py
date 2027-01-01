@@ -87,6 +87,36 @@ player_turn_delay_key = None
 last_automation_diagnostic = None
 mulligan_submitted = False
 desired_deck_name = ""
+pending_deck = None
+telegram_enabled = False
+_telegram_last = None
+_telegram_rate = None
+
+
+def _panel_signal(packet):
+    if telegram_enabled:
+        import sys
+        send = getattr(sys.stdout, "panel_signal", None)
+        if send:
+            try:
+                send(packet)
+            except (OSError, ValueError):
+                pass
+
+
+def _telegram_state(snapshot, state=""):
+    global _telegram_last
+    if not telegram_enabled:
+        return
+    generation = log_state.game_generation
+    side = "end" if snapshot.is_end else ("me" if snapshot.is_my_turn else "other")
+    rate = _telegram_rate[1] if _telegram_rate and _telegram_rate[0] == generation else ""
+    packet = f"@hb:{generation}:{snapshot.game_num_turns_in_play}:{side}:{rate}:{state}"
+    if packet != _telegram_last:
+        _panel_signal(packet)
+        _telegram_last = packet
+
+
 _snapshot_cache_key = None
 _snapshot_cache = None
 # 调试快照写盘节流：日志每次变化都全量序列化整个 log_state 会拖慢主循环，
@@ -468,7 +498,7 @@ def print_out():
 
 
 def ChoosingHeroAction():
-    global choose_hero_count,desired_deck_name
+    global choose_hero_count,desired_deck_name,pending_deck
 
     if quitting_flag or stop_after_current_game:
         sys.exit(0)
@@ -515,6 +545,8 @@ def ChoosingHeroAction():
         _report_automation_diagnostic('chooser_retry_reset', '重新核对休闲模式及卡组后恢复匹配。')
 
     time.sleep(2)
+    if pending_deck is not None:
+        desired_deck_name, pending_deck = pending_deck, None
     desired_deck_name=select_validation_deck(data_root()/'runtime/special-validation-plan.json',desired_deck_name)
     if desired_deck_name:
         if click.message_input is None or not get_screen.has_bound_client():
@@ -530,10 +562,13 @@ def ChoosingHeroAction():
             _report_automation_diagnostic('deck_selection_pending', f'未发起匹配，等待卡组确认：{error}')
             time.sleep(.3)
             return FSM_CHOOSING_HERO
+        _panel_signal("@event:deck")
         info_print(f"已选择卡组：{selection.name} (ID {selection.deck_id})")
         if statistics_service is not None:
             statistics_service.select_deck(selection)
     if not ensure_validation_queue(data_root()/'runtime/special-validation-plan.json'):
+        return FSM_CHOOSING_HERO
+    if pending_deck is not None:
         return FSM_CHOOSING_HERO
     click.run_hearthstone_action(click.match_opponent)
     time.sleep(1)
@@ -633,6 +668,7 @@ def ChoosingCardAction():
         result = auto_mulligan_flow.run()
         if result.status == MulliganStatus.CONFIRMED:
             mulligan_submitted = True
+            _panel_signal("@event:mulligan_done")
             info_print(f"盒子换牌动作已提交：{result.selected_zero_based_slots}")
             return wait_until_battle_starts()
         if result.status == MulliganStatus.PENDING:
@@ -717,6 +753,10 @@ def _report_automation_diagnostic(code, message):
     global last_automation_diagnostic
     if last_automation_diagnostic == code:
         return
+    if code == "end_result_stalled":
+        _panel_signal("@event:settlement")
+    elif "confirmation_not_observed" in str(code):
+        _panel_signal("@event:mulligan")
     manual_controller.output(message)
     last_automation_diagnostic = code
 
@@ -823,6 +863,9 @@ def _tick_match_features(snapshot):
         except Exception as exc:
             _report_automation_diagnostic('winrate_read_failed', f'AI胜率暂不可读：{type(exc).__name__}:{exc}')
             value = None
+        global _telegram_rate
+        if telegram_enabled and isinstance(value, (int, float)):
+            _telegram_rate = (generation, int(value))
         if generation == log_state.game_generation and _auto_concede.observe(value, options.auto_concede_threshold):
             info_print(f'盒子 AI 胜率连续两次 ≤ {options.auto_concede_threshold}%，开始确认投降菜单（当前 {value}%）')
             if options.end_emote_enabled and not end_emote_sent:
@@ -937,6 +980,8 @@ def run_automatic_battle_step():
             return None
     _tick_match_features(snapshot)
     _tick_natural_behavior(snapshot)
+    if telegram_enabled and (snapshot.is_end or not snapshot.is_my_turn):
+        _telegram_state(snapshot)
     if snapshot.is_end:
         return FSM_QUITTING_BATTLE
     if concede_attempted_at is not None:
@@ -949,6 +994,9 @@ def run_automatic_battle_step():
         return run_manual_battle_step()
 
     result = recommendation_flow.run_player_turn_step()
+    if telegram_enabled:
+        blocked = result.diagnostics in ("component_transport_disconnected", "component_transport_blocked", "waiting_recommendation_update", "waiting_box_option")
+        _telegram_state(snapshot, "flow" if blocked else ("retry" if result.status == FlowStepStatus.RETRY else ""))
     if result.status == FlowStepStatus.RETRY:
         if result.diagnostics == "discover_choice_still_open":
             message = "发现选择仍在，准备重新点击。"

@@ -1,0 +1,175 @@
+import os
+from pathlib import Path
+import queue
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+from src.telegram_transport import Bot, settings
+
+
+def message(uid, text="/status", chat="private"):
+    return {"from":{"id":uid}, "chat":{"id":uid,"type":chat}, "date":int(time.time()), "text":text}
+
+
+class TransportTests(unittest.TestCase):
+    def test_only_owner_private(self):
+        q = queue.Queue()
+        bot = Bot({"owner":11},q)
+        for msg in [message(12), message(11,chat="group"), dict(message(11),date=1)]:
+            bot.receive({"message":msg})
+        self.assertTrue(q.empty())
+        bot.receive({"message":message(11)})
+        self.assertEqual(q.get_nowait()[1][2],"menu")
+
+    def test_old_panel_and_epoch_rejected(self):
+        bot = Bot({"owner":11},queue.Queue())
+        bot.panel = 42
+        bot.post = Mock()
+        cb = dict(id="x", message=dict(message(11),message_id=42), data="old.key")
+        cb["from"] = {"id":11}
+        bot.receive({"callback_query":cb})
+        cb["data"] = bot.epoch+".key"
+        cb["message"]["message_id"] = 43
+        bot.receive({"callback_query":cb})
+        self.assertTrue(bot.events.empty())
+        cb["message"]["message_id"] = 42
+        bot.receive({"callback_query":cb})
+        self.assertEqual(bot.events.get_nowait()[1][3],"key")
+
+    def test_flush_backlog(self):
+        bot = Bot({"owner":11},queue.Queue())
+        def api(method, **kw):
+            if method == "getMe":
+                return {"username":"demo"}
+            if kw["offset"] == -1:
+                return [{"update_id":7, "message":message(11)}]
+            bot.stop.set()
+            return []
+        bot.post = Mock(side_effect=api)
+        bot.run()
+        self.assertEqual(bot.post.call_args.kwargs["offset"],8)
+        self.assertEqual(bot.events.qsize(),1)
+
+    @unittest.skipUnless(os.name=="nt","DPAPI")
+    def test_local_credentials(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,EMBERARK_DATA_DIR=d):
+            settings({"token":"private-example"})
+            self.assertNotIn(b"private-example", (Path(d)/"telegram.dat").read_bytes())
+            self.assertEqual(settings()["token"],"private-example")
+
+
+@unittest.skipUnless(os.name=="nt","Windows desktop")
+class DesktopTests(unittest.TestCase):
+    def setUp(self):
+        import desktop_app
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        env = patch.dict(os.environ,EMBERARK_DATA_DIR=d.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.app = desktop_app.DesktopApp(preview=True)
+        self.addCleanup(self.app.root.destroy)
+        self.c = self.app.telegram.controller
+        self.bot = Bot(dict(name="test",role=2,owner=11,alert=True,recovery=True),queue.Queue())
+        self.c.attach(self.bot)
+        self.c.connected()
+
+    def key(self, action):
+        return next(k for k,v in self.c.keys.items() if v[0]==action)
+
+    def test_once_only(self):
+        self.app._start = Mock()
+        self.c.handle("button",self.key("confirm"))
+        key = self.key("execute")
+        self.c.handle("button",key)
+        self.c.handle("button",key)
+        self.app._start.assert_called_once_with(remote=True)
+
+    def test_changed_game(self):
+        self.app._start = Mock()
+        self.c.confirm("开始自动对战")
+        key = self.key("execute")
+        self.c.game = 2
+        self.c.handle("button",key)
+        self.app._start.assert_not_called()
+
+    def test_expired(self):
+        self.app._start = Mock()
+        self.c.confirm("开始自动对战")
+        key = self.key("execute")
+        with patch("src.telegram_control.time.monotonic",return_value=time.monotonic()+31):
+            self.c.handle("button",key)
+        self.app._start.assert_not_called()
+
+    def test_settings_and_permission(self):
+        self.c.display("settings")
+        self.c.handle("input","/threshold 8")
+        key = self.key("execute")
+        self.bot.config["role"] = 1
+        self.app._save = Mock()
+        self.c.handle("button",key)
+        self.app._save.assert_not_called()
+        self.c.display("home")
+        self.assertNotIn("confirm",[v[0] for v in self.c.keys.values()])
+        self.assertNotIn("photo",[v[0] for v in self.c.keys.values()])
+
+    def test_reject_invalid_time_and_rollback(self):
+        self.c.handle("input","/schedule 25:00 08:00")
+        self.assertEqual(self.c.page,"settings")
+        self.app._save = Mock(return_value=False)
+        old = self.app.threshold.get()
+        self.c.handle("input","/threshold 0")
+        self.c.handle("button",self.key("execute"))
+        self.assertEqual(self.app.threshold.get(),old)
+
+    def test_incident_once_and_recovery(self):
+        self.c.send = Mock()
+        for _ in range(3):
+            self.c.observe("@event:mulligan")
+            self.c.changed -= 14
+            self.c.next_tick = 0
+            self.c.tick()
+        self.c.observe("@event:mulligan_done")
+        self.c.observe("@event:mulligan_done")
+        notices = [c for c in self.c.send.call_args_list if c.args[0]=="notice"]
+        self.assertEqual(len(notices),2)
+
+    def test_status_and_result(self):
+        self.c.observe("@hb:1:7:me:63:flow")
+        self.assertIn("63%",self.c.ai)
+        self.c.observe("@hb:1:7:other::")
+        self.assertFalse(self.c.problem)
+        self.c.observe("@event:result:win")
+        self.assertEqual(self.c.counts,[1,0,0])
+
+    def test_unsaved_desktop_changes(self):
+        self.app.deck_name.set("changed")
+        self.app._save = Mock()
+        self.assertIn("未保存", self.c.execute({"投降阈值":"4"}))
+        self.app._save.assert_not_called()
+
+    def test_internal_signal_bypasses_minimum_and_session_log(self):
+        import io
+        import threading
+        from src.runtime_logging import StreamRelay
+        pipe, disk = io.StringIO(), io.StringIO()
+        relay = StreamRelay(pipe, disk, threading.RLock())
+        relay.filter.minimum = "ERROR"
+        relay.panel_signal("@event:mulligan")
+        self.assertEqual(pipe.getvalue().strip(), "@event:mulligan")
+        self.assertFalse(disk.getvalue())
+
+    def test_pairing_link_single_use(self):
+        page = self.app.telegram
+        self.bot.config.pop("owner")
+        self.bot.username = "demo"
+        page.begin()
+        secret = page.secret
+        page.event(self.bot,self.bot.epoch,"pair",(4,secret),time.monotonic())
+        page.event(self.bot,self.bot.epoch,"pair",(7,secret),time.monotonic())
+        self.assertEqual(page.pending,4)
+        self.assertFalse(page.cfg.get("owner"))
+        page.approve()
+        self.assertEqual(page.cfg.get("owner"),4)

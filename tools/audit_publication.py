@@ -16,7 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9]{30,})')
 PROFILE = re.compile(rb'(?i)[a-z]:[\\/]+users[\\/]+(?!public(?:[\\/]|$)|default(?:[\\/]|$)|all users(?:[\\/]|$))[a-z0-9_. -]+[\\/]')
-FORBIDDEN = {'ui_config.json', 'config.json', '.env', 'credentials.json',
+FORBIDDEN = {'telegram.dat', 'telegram.new', 'ui_config.json', 'config.json', '.env', 'credentials.json',
              'assembly-csharp.dll', 'unityengine.coremodule.dll', 'csystem.dll',
              'hs.dll', 'interception.dll', 'inject-util.exe'}
 

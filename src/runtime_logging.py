@@ -25,6 +25,13 @@ class StreamRelay:
             self.flush()
         return len(text)
 
+    def panel_signal(self, packet):
+        """Send internal status only to the desktop, regardless of log severity."""
+        with self.lock:
+            if self.original is not None:
+                self.original.write(packet + "\n")
+                self.original.flush()
+
     def _write(self, text):
         self.stream.write(text)
         if self.original is not None:
