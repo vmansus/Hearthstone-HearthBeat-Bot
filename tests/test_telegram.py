@@ -75,6 +75,7 @@ class DesktopTests(unittest.TestCase):
         self.bot = Bot(dict(name="test",role=2,owner=11,alert=True,recovery=True),queue.Queue())
         self.c.attach(self.bot)
         self.c.connected()
+        self.c.handle("menu", None)
 
     def key(self, action):
         return next(k for k,v in self.c.keys.items() if v[0]==action)
@@ -173,3 +174,46 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(page.cfg.get("owner"))
         page.approve()
         self.assertEqual(page.cfg.get("owner"),4)
+
+    def test_no_periodic_card_without_explicit_watch(self):
+        self.app.process = Mock()
+        self.c.send = Mock()
+        self.c.observe("@hb:1:7:me:54:")
+        self.c.refresh = 0
+        self.c.tick()
+        self.c.observe("@hb:1:8:other:30:")
+        self.c.next_tick = 0
+        self.c.tick()
+        self.c.send.assert_not_called()
+        self.c.handle("button", self.key("view"))
+        self.assertIn("回合 8", self.c.send.call_args.args[1][0])
+
+    def test_watch_interval_and_expiry(self):
+        self.c.send = Mock()
+        now = time.monotonic()
+        with patch("src.telegram_control.time.monotonic",return_value=now) as clock:
+            self.c.handle("button",self.key("watch"))
+            for delta, count in [(10,1),(15,2),(29,2),(30,3),(300,4),(315,4)]:
+                clock.return_value = now + delta
+                self.c.tick()
+                self.assertEqual(self.c.send.call_count,count)
+        self.assertFalse(self.c.watch)
+        self.assertIn("手动刷新",self.c.send.call_args.args[1][0])
+
+    def test_reconnect_silent_and_manual_stop(self):
+        self.c.handle("button",self.key("watch"))
+        self.c.handle("button",self.key("watch"))
+        self.assertFalse(self.c.watch)
+        self.c.handle("button",self.key("watch"))
+        self.c.send = Mock()
+        self.c.connected()
+        self.assertFalse(self.c.watch)
+        self.c.send.assert_not_called()
+
+    def test_task_changes_keep_manual_refresh_available(self):
+        key = self.key("view")
+        self.c.observe("自动对战已启动")
+        self.c.observe("自动对战进程已退出（代码 0）。")
+        self.c.send = Mock()
+        self.c.handle("button",key)
+        self.c.send.assert_called_once()

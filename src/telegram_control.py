@@ -50,11 +50,8 @@ class Controller:
     def connected(self):
         self.online = True
         self.keys.clear()
-        if self.bot.config.get("owner"):
-            if self.role:
-                self.display("home", "连接成功", new=True)
-            else:
-                self.send("notice", ("已连接 · 仅通知", False))
+        # Reconnection must not start a new status subscription.
+        self.watch = 0
 
     @property
     def role(self):
@@ -120,16 +117,12 @@ class Controller:
                 self.ai = ""
                 self.incident("")
         elif line.startswith("自动对战已启动"):
-            self.page = "home"
-            self.keys.clear()
             self.counts = [0,0,0]
             self.started = time.monotonic()
             self.losses = 0
             self.plan = self.selection()
             self.notice("task", "任务启动 · " + self.plan)
         elif line.startswith("自动对战进程已退出"):
-            self.page = "home"
-            self.keys.clear()
             self.notice("task" if "代码 0）" in line else "alert", "自动任务已退出\n" + self.record())
             self.problem = self.turn = self.ai = ""
             self.sent = False
@@ -174,12 +167,11 @@ class Controller:
             if self.app.process:
                 self.notice("hourly", self.record()+"\n"+self.assets())
             self.period = hour
-        sig = (self.app.status.get(), self.turn, self.problem, tuple(self.counts), self.assets())
-        if self.page == "confirm" and not any(item[2] > now for item in self.keys.values() if item[0]=="execute"):
-            self.display("home","确认已过期，未执行")
-        if self.role and self.page == "home" and now >= self.refresh and (self.watch > now or self.last.get("sig") != sig):
+        if self.role and self.page == "home" and self.watch and now >= self.refresh:
+            # A final edit restores the button when the five-minute window ends.
+            if now >= self.watch:
+                self.watch = 0
             self.display("home")
-            self.last["sig"] = sig
 
     def report(self, date):
         from src.statistics_service import client_key
@@ -255,7 +247,7 @@ class Controller:
         if action == "view":
             return self.display(arg)
         if action == "watch":
-            self.watch = 0 if self.watch > time.monotonic() else time.monotonic()+300
+            self.watch = time.monotonic()+300 if arg == "start" else 0
             return self.display("home")
         if action == "photo" and self.bot.config.get("photo"):
             if self.app.process and self.app.bound_client:
@@ -334,6 +326,8 @@ class Controller:
     def display(self, page, note="", new=False, arg=None):
         if not self.role:
             return
+        if page != "home":
+            self.watch = 0
         self.page = page
         self.keys.clear()
         now = time.monotonic()
@@ -355,7 +349,10 @@ class Controller:
             if a.process:
                 body += f"\n{self.turn}  {self.ai}\n运行 {int((now-self.started)/60)} 分钟 · {self.problem or '暂无持续异常'}"
             body += "\n\n"+self.record()+"\n"+self.assets()
-            rows.append([button("刷新"),button("结束跟踪" if self.watch>now else "跟踪 5 分钟","watch")])
+            tracking = self.watch > now
+            body += "\n\n" + ("跟踪中 · 每 15 秒更新" if tracking else "手动刷新 · 以上为查询时状态")
+            rows.append([button("刷新"),button("结束跟踪" if tracking else "跟踪 5 分钟",
+                                               "watch","stop" if tracking else "start")])
             rows.append([button("战绩","view","stats"),button("事件","view","logs")])
             if self.bot.config.get("photo"):
                 rows[-1].append(button("游戏截图","photo"))
