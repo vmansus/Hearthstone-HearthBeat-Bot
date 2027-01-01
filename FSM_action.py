@@ -568,6 +568,8 @@ def ChoosingHeroAction():
             statistics_service.select_deck(selection)
     if not ensure_validation_queue(data_root()/'runtime/special-validation-plan.json'):
         return FSM_CHOOSING_HERO
+    if pending_deck is not None:
+        return FSM_CHOOSING_HERO
     click.run_hearthstone_action(click.match_opponent)
     time.sleep(1)
     return FSM_MATCHING

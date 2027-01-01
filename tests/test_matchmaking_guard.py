@@ -15,7 +15,7 @@ class MatchmakingGuardTests(unittest.TestCase):
         function=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='ChoosingHeroAction')
         self.click=Mock()
         self.ns=dict(quitting_flag=False,stop_after_current_game=False,choose_hero_count=0,
-            desired_deck_name='Test',time=Mock(),sys=Mock(),print_out=Mock(),
+            desired_deck_name='Test',pending_deck=None,_panel_signal=Mock(),time=Mock(),sys=Mock(),print_out=Mock(),
             FSM_CHOOSING_HERO=5,FSM_ERROR=-1,FSM_MATCHING=6,FSM_CHOOSING_CARD=7,FSM_MAIN_MENU=1,FSM_QUITTING_BATTLE=9,
             _report_automation_diagnostic=Mock(),click=self.click,
             get_screen=SimpleNamespace(has_bound_client=lambda:True),
@@ -103,3 +103,23 @@ class MatchmakingGuardTests(unittest.TestCase):
         with patch('src.special_validation_plan.ensure_validation_queue') as guard:
             self.assertEqual(self.ns['ChoosingHeroAction'](),5)
         guard.assert_not_called();self.click.run_hearthstone_action.assert_not_called()
+
+    def test_pending_deck_applies_before_selection(self):
+        self.ns['pending_deck'] = 'Next'
+        with patch('src.special_validation_plan.ensure_validation_queue',return_value=True), \
+             patch('src.special_validation_plan.select_validation_deck',side_effect=lambda path,name:name), \
+             patch('src.deck_selection.select_bound_deck',return_value=SimpleNamespace(name='Next',deck_id='2')) as select:
+            self.assertEqual(self.ns['ChoosingHeroAction'](),6)
+        self.assertEqual(select.call_args.args[0], 'Next')
+        self.assertIsNone(self.ns['pending_deck'])
+        self.click.run_hearthstone_action.assert_called_once_with(self.click.match_opponent)
+
+    def test_new_plan_mid_selection_prevents_queue(self):
+        def change(*args):
+            self.ns['pending_deck'] = 'Next'
+            return SimpleNamespace(name='Test',deck_id='1')
+        with patch('src.special_validation_plan.ensure_validation_queue',return_value=True), \
+             patch('src.special_validation_plan.select_validation_deck',return_value='Test'), \
+             patch('src.deck_selection.select_bound_deck',side_effect=change):
+            self.assertEqual(self.ns['ChoosingHeroAction'](),5)
+        self.click.run_hearthstone_action.assert_not_called()

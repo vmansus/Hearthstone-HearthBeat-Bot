@@ -478,7 +478,7 @@ class DesktopApp:
             save_config(config)
             if remote and load_config() != config:
                 return False
-            if config['deck_name'] != before.get('deck_name'):
+            if any(config[k] != before.get(k) for k in ('deck_name', 'queue_mode')):
                 self._send_control('reload_deck')
             self._send_control('log_level:'+self.log_level.get())
             self._append("配置已保存。")
