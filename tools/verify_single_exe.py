@@ -64,7 +64,7 @@ try:
  desktop=json.loads((REPORTS/'desktop.json').read_text(encoding='utf8'))
  if desktop['version']!=args.version or not desktop['title'].startswith('HearthBeat Bot'):raise RuntimeError('Wrong product version/name')
  if desktop['log_level']!='INFO' or len(desktop['queue_modes'])!=3 or desktop['username_input_present']:raise RuntimeError('Release defaults failed')
- if desktop.get('update_check_enabled') is not True or desktop.get('update_auto_enabled') is not False or '程序更新' not in desktop['tabs']:raise RuntimeError('Built-in updater defaults or packaged imports failed')
+ if desktop.get('update_check_enabled') is not True or desktop.get('update_auto_enabled') is not False or not {'程序更新','远程控制'}.issubset(desktop['tabs']):raise RuntimeError('Built-in updater defaults or packaged imports failed')
  if set(desktop.get('account_values',{}))!={'gold','pass_level','gold_note','pass_level_note'}:raise RuntimeError('Account progress panel missing from packaged desktop')
  interaction=desktop.get('natural_interaction',{})
  if interaction.get('natural_emote_max_per_game')!=5 or interaction.get('natural_emote_interval_seconds')!=30 or interaction.get('reply_enabled') is not False or interaction.get('scroll_available') is not True:raise RuntimeError('Packaged interaction settings/defaults failed')

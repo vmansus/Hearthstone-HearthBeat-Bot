@@ -201,7 +201,11 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
         print('完整运行日志：'+str(install_session_log(default_statistics_path().parent/'logs')),flush=True)
         try:
             if not battlegrounds:
-                statistics = StatisticsService(target_logs,game_executable,deck_name,
+                def notify_stats(text):
+                    if text.startswith("统计已更新："):
+                        fsm._panel_signal("@event:result:" + text.split(" · ")[-1])
+                    print(text)
+                statistics = StatisticsService(target_logs,game_executable,deck_name,notify=notify_stats,
                     game_pid=pid,player_name=str(config.get('name') or '').strip())
                 fsm.statistics_service = statistics
                 statistics.start()
@@ -340,6 +344,7 @@ class DesktopApp:
         from src.desktop_updates import DesktopUpdates
         self.updates = DesktopUpdates(self, config)
         self._build()
+        self.telegram.controller.saved = self.telegram.controller.preferences()
         if background:
             self.root.update_idletasks()
             if os.name=="nt":
@@ -471,12 +476,14 @@ class DesktopApp:
                       daily_end=self.daily_end.get().strip())
         if config != before:
             save_config(config)
-            if remote and any(load_config().get(k) != v for k,v in config.items() if before.get(k) != v):
+            if remote and load_config() != config:
                 return False
             if config['deck_name'] != before.get('deck_name'):
                 self._send_control('reload_deck')
             self._send_control('log_level:'+self.log_level.get())
             self._append("配置已保存。")
+        if getattr(self, "telegram", None):
+            self.telegram.controller.saved = self.telegram.controller.preferences()
         self.applied_schedule_enabled = self.schedule_enabled.get()
         self.applied_daily_start = self.daily_start.get().strip()
         self.applied_daily_end = self.daily_end.get().strip()
@@ -798,7 +805,7 @@ class DesktopApp:
 
     def _append(self, line):
         self._telegram_call("observe", line)
-        if line.startswith("@hb:"):
+        if line.startswith(("@hb:", "@event:")):
             return
         self._log_filter.minimum=self.log_level.get()
         if not self._log_filter.accepts(line):

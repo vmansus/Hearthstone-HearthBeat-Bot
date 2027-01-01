@@ -93,6 +93,17 @@ _telegram_last = None
 _telegram_rate = None
 
 
+def _panel_signal(packet):
+    if telegram_enabled:
+        import sys
+        send = getattr(sys.stdout, "panel_signal", None)
+        if send:
+            try:
+                send(packet)
+            except (OSError, ValueError):
+                pass
+
+
 def _telegram_state(snapshot, state=""):
     global _telegram_last
     if not telegram_enabled:
@@ -102,7 +113,7 @@ def _telegram_state(snapshot, state=""):
     rate = _telegram_rate[1] if _telegram_rate and _telegram_rate[0] == generation else ""
     packet = f"@hb:{generation}:{snapshot.game_num_turns_in_play}:{side}:{rate}:{state}"
     if packet != _telegram_last:
-        print(packet, flush=True)
+        _panel_signal(packet)
         _telegram_last = packet
 
 
@@ -551,6 +562,7 @@ def ChoosingHeroAction():
             _report_automation_diagnostic('deck_selection_pending', f'未发起匹配，等待卡组确认：{error}')
             time.sleep(.3)
             return FSM_CHOOSING_HERO
+        _panel_signal("@event:deck")
         info_print(f"已选择卡组：{selection.name} (ID {selection.deck_id})")
         if statistics_service is not None:
             statistics_service.select_deck(selection)
@@ -654,6 +666,7 @@ def ChoosingCardAction():
         result = auto_mulligan_flow.run()
         if result.status == MulliganStatus.CONFIRMED:
             mulligan_submitted = True
+            _panel_signal("@event:mulligan_done")
             info_print(f"盒子换牌动作已提交：{result.selected_zero_based_slots}")
             return wait_until_battle_starts()
         if result.status == MulliganStatus.PENDING:
@@ -738,6 +751,10 @@ def _report_automation_diagnostic(code, message):
     global last_automation_diagnostic
     if last_automation_diagnostic == code:
         return
+    if code == "end_result_stalled":
+        _panel_signal("@event:settlement")
+    elif "confirmation_not_observed" in str(code):
+        _panel_signal("@event:mulligan")
     manual_controller.output(message)
     last_automation_diagnostic = code
 

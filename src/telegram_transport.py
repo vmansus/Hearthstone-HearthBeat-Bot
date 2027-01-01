@@ -148,7 +148,7 @@ class Bot(threading.Thread):
             self.emit("pair", (uid, text[7:]))
         elif uid == self.config.get("owner") and text in ("/start", "/status", "/menu"):
             self.emit("menu", None)
-        elif uid == self.config.get("owner") and re.fullmatch(r"/(?:threshold \d{1,3}|schedule \d\d:\d\d \d\d:\d\d)", text):
+        elif uid == self.config.get("owner") and re.fullmatch(r"/(?:threshold \d{1,3}|emotes \d{1,2} \d{1,3} \d{1,2}|schedule \d\d:\d\d \d\d:\d\d)", text):
             self.emit("input", text)
 
     def run(self):

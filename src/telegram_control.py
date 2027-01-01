@@ -31,7 +31,9 @@ class Controller:
         self.page = "home"
         self.period = datetime.now().strftime("%Y-%m-%d %H")
         self.plan = ""
+        self.match_id = 0
         self.next_tick = 0
+        self.saved = None
 
     def attach(self, bot):
         if self.bot:
@@ -91,22 +93,24 @@ class Controller:
             if rate.isdecimal():
                 self.ai = "最近 AI 胜率 " + rate + "%"
             self.incident({"flow":"推荐数据等待", "retry":"出牌持续重试"}.get(state, ""))
-        elif "换牌确认未获回执" in line or "confirmation_not_observed" in line:
+        elif line == "@event:mulligan":
             self.incident("换牌未确认")
-        elif "盒子换牌动作已提交" in line:
+        elif line == "@event:mulligan_done":
             self.turn = "换牌已提交"
             self.incident("")
-        elif "结算页面尚未推进" in line:
+        elif line == "@event:settlement":
             self.incident("结算未推进")
-        elif "已选择卡组：" in line:
+        elif line == "@event:deck":
+            self.match_id += 1
             self.plan = self.selection()
             self.turn = "准备匹配"
             self.ai = ""
             self.incident("")
-        elif line.startswith("统计已更新："):
-            outcome = line.split(" · ")[-1].strip()
+        elif line.startswith("@event:result:"):
+            outcome = line.split(":")[-1].strip()
             if outcome in ("win","loss","draw"):
                 index = ("win","loss","draw").index(outcome)
+                self.match_id += 1
                 self.counts[index] += 1
                 self.losses = self.losses + 1 if index == 1 else 0
                 self.notice("result", ("胜利","失败","平局")[index] + " · " + self.plan + "\n" + self.record())
@@ -116,6 +120,7 @@ class Controller:
                 self.ai = ""
                 self.incident("")
         elif line.startswith("自动对战已启动"):
+            self.page = "home"
             self.keys.clear()
             self.counts = [0,0,0]
             self.started = time.monotonic()
@@ -123,6 +128,7 @@ class Controller:
             self.plan = self.selection()
             self.notice("task", "任务启动 · " + self.plan)
         elif line.startswith("自动对战进程已退出"):
+            self.page = "home"
             self.keys.clear()
             self.notice("task" if "代码 0）" in line else "alert", "自动任务已退出\n" + self.record())
             self.problem = self.turn = self.ai = ""
@@ -169,6 +175,8 @@ class Controller:
                 self.notice("hourly", self.record()+"\n"+self.assets())
             self.period = hour
         sig = (self.app.status.get(), self.turn, self.problem, tuple(self.counts), self.assets())
+        if self.page == "confirm" and not any(item[2] > now for item in self.keys.values() if item[0]=="execute"):
+            self.display("home","确认已过期，未执行")
         if self.role and self.page == "home" and now >= self.refresh and (self.watch > now or self.last.get("sig") != sig):
             self.display("home")
             self.last["sig"] = sig
@@ -199,11 +207,20 @@ class Controller:
                 "异常恢复":a.recovery_enabled, "开局内容":a.start_emote, "结束内容":a.end_emote,
                 "主动内容":a.natural_emote, "回应内容":a.natural_reply_emote,
                 "查看手牌":a.natural_vars["natural_hand"], "查看场面":a.natural_vars["natural_board"],
+                "每局上限":a.natural_emote_limits["natural_emote_max_per_game"],
+                "表情间隔":a.natural_emote_limits["natural_emote_interval_seconds"],
+                "回应延迟":a.natural_emote_limits["natural_reply_delay_seconds"],
                 "操作节奏":a.natural_vars["natural_timing"], "空闲动作":a.natural_vars["natural_idle"]}
+
+    def preferences(self):
+        a = self.app
+        variables = [*self.fields().values(), a.game_exe, a.launcher_exe, a.log_root,
+                     a.native_dir, a.log_level, a.launch_mode]
+        return tuple(v.get() for v in variables), a.updates.preferences()
 
     def scope(self):
         a = self.app
-        return (a.launch_generation, a.process, self.game, a.status.get(), a.game_exe.get(),
+        return (a.launch_generation, a.process, self.game, self.match_id, a.status.get(), a.game_exe.get(),
                 a.launcher_exe.get(), tuple(v.get() for v in self.fields().values()),
                 a.updates.status.get())
 
@@ -216,6 +233,10 @@ class Controller:
             cmd, *args = value.split()
             if cmd == "/threshold" and int(args[0]) <= 100:
                 return self.confirm({"投降阈值":str(int(args[0]))})
+            if cmd == "/emotes":
+                if len(args) == 3 and all(1 <= int(x) <= m for x,m in zip(args,(50,600,15))) and int(args[1]) >= 5:
+                    return self.confirm(dict(zip(("每局上限","表情间隔","回应延迟"),args)))
+                return self.display("settings","表情上限 1–50，间隔 5–600 秒，延迟 1–15 秒")
             if cmd == "/schedule":
                 try:
                     DailyWindow(*args)
@@ -270,6 +291,9 @@ class Controller:
 
     def execute(self, arg):
         a = self.app
+        if isinstance(arg,dict) or arg == "开始自动对战":
+            if self.saved is not None and self.preferences() != self.saved:
+                return "电脑端有未保存的编辑，请先在电脑保存，未执行远程修改"
         if isinstance(arg,dict):
             fields = self.fields()
             before = {k:fields[k].get() for k in arg}
@@ -369,6 +393,7 @@ class Controller:
         elif page == "settings":
             body = (f"投降阈值 ≤ {a.threshold.get()}%　修改示例 /threshold 8\n"
                     f"定时 {a.daily_start.get()}–{a.daily_end.get()}　设置并启用 /schedule 00:00 08:00\n"
+                    "每局上限、间隔秒数、回应延迟 /emotes 5 30 3\n"
                     "点选开关或循环切换选项，确认后保存。\n"+a.updates.status.get())
             choices = {"推荐来源":["盒子通讯直读","OCR 识别"],"频率":["少量","适中","较多"]}
             emotes = ["你好","谢谢","打得不错","哇哦","抱歉","威胁"]

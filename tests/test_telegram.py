@@ -127,12 +127,12 @@ class DesktopTests(unittest.TestCase):
     def test_incident_once_and_recovery(self):
         self.c.send = Mock()
         for _ in range(3):
-            self.c.observe("换牌确认未获回执")
+            self.c.observe("@event:mulligan")
             self.c.changed -= 14
             self.c.next_tick = 0
             self.c.tick()
-        self.c.observe("盒子换牌动作已提交")
-        self.c.observe("盒子换牌动作已提交")
+        self.c.observe("@event:mulligan_done")
+        self.c.observe("@event:mulligan_done")
         notices = [c for c in self.c.send.call_args_list if c.args[0]=="notice"]
         self.assertEqual(len(notices),2)
 
@@ -141,5 +141,35 @@ class DesktopTests(unittest.TestCase):
         self.assertIn("63%",self.c.ai)
         self.c.observe("@hb:1:7:other::")
         self.assertFalse(self.c.problem)
-        self.c.observe("统计已更新：示例 · win")
+        self.c.observe("@event:result:win")
         self.assertEqual(self.c.counts,[1,0,0])
+
+    def test_unsaved_desktop_changes(self):
+        self.app.deck_name.set("changed")
+        self.app._save = Mock()
+        self.assertIn("未保存", self.c.execute({"投降阈值":"4"}))
+        self.app._save.assert_not_called()
+
+    def test_internal_signal_bypasses_minimum_and_session_log(self):
+        import io
+        import threading
+        from src.runtime_logging import StreamRelay
+        pipe, disk = io.StringIO(), io.StringIO()
+        relay = StreamRelay(pipe, disk, threading.RLock())
+        relay.filter.minimum = "ERROR"
+        relay.panel_signal("@event:mulligan")
+        self.assertEqual(pipe.getvalue().strip(), "@event:mulligan")
+        self.assertFalse(disk.getvalue())
+
+    def test_pairing_link_single_use(self):
+        page = self.app.telegram
+        self.bot.config.pop("owner")
+        self.bot.username = "demo"
+        page.begin()
+        secret = page.secret
+        page.event(self.bot,self.bot.epoch,"pair",(4,secret),time.monotonic())
+        page.event(self.bot,self.bot.epoch,"pair",(7,secret),time.monotonic())
+        self.assertEqual(page.pending,4)
+        self.assertFalse(page.cfg.get("owner"))
+        page.approve()
+        self.assertEqual(page.cfg.get("owner"),4)
