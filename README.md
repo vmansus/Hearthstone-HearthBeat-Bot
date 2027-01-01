@@ -59,6 +59,10 @@ RC16 起，采集器遇到明确的 Frida 辅助文件替换冲突时，只将�
 
 官方发行物只由 GitHub Actions 构建。开发分支先提交 PR，通过提交规范、Windows 测试和完整 EXE 构建后，人工 Squash 合并 `main`；随后自动重建并发布对应版本的 Release。Actions → **CI and Release** → **Run workflow** 可单独生成验证过的构建产物，不会发布。规则及构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
 
+## 许可与第三方组件
+
+HearthBeat Bot 桌面主程序采用 [MIT 许可](LICENSE)。本地 AI 的 HearthMagician 模拟器及编入其中的适配器 `tools/NativeDecision.cs` 遵循 GNU AGPL v3。模型、运行库和其他第三方内容的来源及许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。发行包附有对应声明，Release 的源码包提供模拟器源码与构建脚本。
+
 ## 源码开发
 
 本地 AI 构建还需要 Git、.NET 10 SDK 和联网环境。可在 GitHub Actions 手动运行 **CI and Release** 生成含模型的测试包。普通本地构建默认不下载 AI 依赖。在干净的源码目录中，使用 Python 3.12 执行 `python tools/provision_ai.py <应用目录>/_internal/local_ai` 可为已有的目录版添加组件。脚本会校验上游提交与模型摘要，已有同名上游目录时停止以保护本地修改。许可及源码见 [第三方声明](THIRD_PARTY_NOTICES.md)。
