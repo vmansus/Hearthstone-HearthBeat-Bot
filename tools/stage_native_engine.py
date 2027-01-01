@@ -77,6 +77,8 @@ def build(out):
             "--no-self-contained",
             "-p:FasterStone=" + str(source / "fasterstone"),
             "-p:NuGetAudit=false",
+            "-p:DebugType=None",
+            "-p:PathMap=" + str(ROOT) + "=/src",
             "-o",
             str(dest),
         ],

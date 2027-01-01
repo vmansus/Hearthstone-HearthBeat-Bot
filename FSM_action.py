@@ -570,7 +570,10 @@ def ChoosingHeroAction():
     if os.environ.get("HS_RECOMMENDATION_SOURCE") == "hearthmagician":
         from src.queue_mode import configured_queue_mode
         from src.deck_selection import match_bound_queue, DeckSelectionPending
-        if (os.environ.get("HS_LOCAL_SINGLE")=="1" and configured_queue_mode() != "casual") or not desired_deck_name:
+        mode = configured_queue_mode()
+        if mode not in ("standard_ranked", "casual"):
+            raise RuntimeError("本地 AI 仅支持标准模式，未发起匹配。")
+        if (os.environ.get("HS_LOCAL_SINGLE")=="1" and mode != "casual") or not desired_deck_name:
             raise RuntimeError("local experiment is casual only")
         try:
             recommendation_capture.policy.bind_deck(selection.name, selection.deck_id)

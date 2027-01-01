@@ -48,6 +48,7 @@ def main():
         "test",
         "tests",
         "idlelib",
+        "venv",
         "ensurepip",
         "tkinter",
         "turtledemo",
@@ -84,8 +85,15 @@ def main():
             shutil.copytree(
                 metadata,
                 out / metadata.name,
-                ignore=shutil.ignore_patterns("RECORD", "direct_url.json"),
+                ignore=shutil.ignore_patterns("RECORD", "direct_url.json", "DELVEWHEEL"),
             )
+    # NumPy wheel diagnostics record build-only include paths and the wheel
+    # builder's Python path. These do not describe the installed runtime.
+    import re
+    cfg = out / "numpy/__config__.py"
+    clean = re.sub(r'r"[A-Za-z]:[\\/]+Users[\\/]+runneradmin[\\/]+[^"\n]*"',
+                   '"<wheel build path>"', cfg.read_text(encoding="utf8"), flags=re.I)
+    cfg.write_text(clean, encoding="utf8")
     shutil.copy2(packages / "typing_extensions.py", out)
     for d in packages.glob("typing_extensions-*.dist-info"):
         shutil.copytree(d, out / d.name)
