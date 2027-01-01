@@ -697,8 +697,7 @@ class DesktopApp:
                 self.events.put(("log", line.rstrip("\r\n")))
         except Exception as exc:
             self.events.put(("log", f"读取日志失败：{exc}"))
-        finally:
-            self.events.put(("exit", process))
+        # EOF can precede process termination. Only _poll owns exit detection.
 
     def _send_control(self, command):
         if self.process is None or self.process.poll() is not None:
@@ -712,11 +711,13 @@ class DesktopApp:
     def _stop_after_game(self):
         self.automation_requested=False
         self.recovery_request=None
+        self._after_game_worker = self.process
         self._send_control("stop_after_game")
         self.status.set("本局结束后停止")
         self.after_button.configure(state="disabled")
 
     def _stop_now(self):
+        self._after_game_worker = None
         self.automation_requested=False
         self.recovery_request=None
         self.recovery_pending=False
@@ -954,6 +955,10 @@ class DesktopApp:
                 self._recovery_failed(message)
             elif kind == "exit" and value is self.process:
                 code = value.poll()
+                if code is None:
+                    continue
+                after_game = getattr(self, "_after_game_worker", None) is value
+                self._after_game_worker = None
                 if self._worker_job is not None:
                     self._worker_job.close()
                     self._worker_job = None
@@ -961,7 +966,8 @@ class DesktopApp:
                 self.process = None
                 self.updates.worker_exited(code)
                 self.stop_requested_at = None
-                self.status.set("已停止" if code == 0 else "异常退出")
+                stopped = "本局结束，已停止" if after_game else "已停止"
+                self.status.set(stopped if code == 0 else "异常退出")
                 if code==3:
                     self.automation_requested=False
                     self.recovery_request=None
