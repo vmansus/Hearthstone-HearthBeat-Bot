@@ -7,6 +7,7 @@ import secrets
 import time
 
 from src.daily_schedule import DailyWindow
+from src.telegram_transport import trace
 from src.queue_mode import QUEUE_MODE_LABELS
 
 
@@ -17,6 +18,8 @@ class Controller:
         self.online = False
         self.history = deque(maxlen=15)
         self.keys = {}
+        self.previous_reads = {}
+        self.panel_failed = False
         self.counts = [0, 0, 0]
         self.losses = 0
         self.game = None
@@ -41,6 +44,7 @@ class Controller:
         self.bot = bot
         self.online = False
         self.keys.clear()
+        self.previous_reads.clear()
         self.watch = 0
         self.problem = self.turn = self.ai = ""
         self.sent = False
@@ -50,6 +54,7 @@ class Controller:
     def connected(self):
         self.online = True
         self.keys.clear()
+        self.previous_reads.clear()
         # Reconnection must not start a new status subscription.
         self.watch = 0
 
@@ -60,7 +65,7 @@ class Controller:
     def send(self, kind, data):
         if self.online and self.bot.config.get("owner"):
             try:
-                self.bot.out.put_nowait((kind, data))
+                return self.bot.enqueue(kind, data)
             except queue.Full:
                 self.app.telegram.status.set("消息队列已满，请检查连接")
 
@@ -238,10 +243,14 @@ class Controller:
             return self.display("settings","请输入 0 到 100")
         if kind != "button":
             return
-        item = self.keys.pop(value, None)
+        item = self.keys.pop(value, None) or self.previous_reads.pop(value, None)
         if not item:
+            trace("ignored","stale_button")
+            if self.panel_failed:
+                return self.display("home","上次面板更新失败，请重新选择")
             return
         action, arg, deadline, scope = item
+        trace("accepted", arg if action == "view" else action)
         if time.monotonic() >= deadline or (scope and scope != self.scope()):
             return self.display("home","按钮过期或任务已变化，请重新选择")
         if action == "view":
@@ -251,6 +260,8 @@ class Controller:
             return self.display("home")
         if action == "photo" and self.bot.config.get("photo"):
             if self.app.process and self.app.bound_client:
+                if self.bot.photo_busy.locked():
+                    return self.display("home","已有截图正在处理，请稍候")
                 self.send("photo", self.app.bound_client)
                 return self.display("home","已请求绑定窗口截图")
             return self.display("home","暂无绑定窗口")
@@ -329,6 +340,11 @@ class Controller:
         if page != "home":
             self.watch = 0
         self.page = page
+        self.panel_failed = False
+        # While an edit is in flight, allow another read from the visible keyboard.
+        # Never carry forward confirmations or controls from an older panel.
+        self.previous_reads = {k:v for k,v in self.keys.items()
+                               if v[0] in ("view","photo") and v[1] not in ("settings","deck")}
         self.keys.clear()
         now = time.monotonic()
         self.refresh = now + 15
@@ -343,7 +359,7 @@ class Controller:
         def command(label):
             return button(label,"confirm",label)
         if page == "home":
-            body = a.status.get()+"\n计划  "+self.selection()
+            body = a.status.get()+" · "+("完整控制" if full else "只读查询")+"\n计划  "+self.selection()
             if a.process and self.plan and self.plan != self.selection():
                 body += "\n当前任务  "+self.plan
             if a.process:

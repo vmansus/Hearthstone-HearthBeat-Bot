@@ -1,10 +1,11 @@
 """Local-only pairing and access controls."""
+import queue
 import secrets
 import time
 from tkinter import ttk
 import tkinter as tk
 
-from src.telegram_transport import Bot, TOKEN, settings
+from src.telegram_transport import Bot, TOKEN, settings, trace
 
 PERMISSIONS = ("仅通知", "只读查询", "完整控制")
 NOTICES = dict(task="任务启停", alert="异常提醒", recovery="恢复提醒", result="每局结算",
@@ -34,6 +35,7 @@ class TelegramPage:
         self.link = tk.StringVar()
         self.flags = {}
         page = ttk.Frame(notebook, padding=(24, 8))
+        self.page = page
         notebook.add(page, text="远程控制")
         outer, body = card(page, "Telegram Bot", "向 @BotFather 创建个人机器人，每台电脑使用独立令牌。仅接受已绑定私聊。", padding=12)
         outer.pack(fill="x")
@@ -56,7 +58,7 @@ class TelegramPage:
             ttk.Button(actions, text=label, command=fn).pack(side="left", padx=3)
         ttk.Entry(body, textvariable=self.link, state="readonly").pack(fill="x", pady=4)
         ttk.Label(body, textvariable=self.status, style="CardMuted.TLabel", wraplength=570).pack(anchor="w")
-        outer, body = card(page, "通知偏好", "修改后点「保存并测试连接」。夜间静音不影响紧急异常。", padding=12)
+        outer, body = card(page, "通知偏好", "顶部「保存配置」可保存本页所有设置。夜间静音不影响紧急异常。", padding=12)
         outer.pack(fill="x", pady=10)
         grid = line()
         for i, (key, label) in enumerate(NOTICES.items()):
@@ -71,7 +73,7 @@ class TelegramPage:
             self.cfg["enabled"] = False
             self.persist()
 
-    def save(self):
+    def save(self, *, test=True):
         token = self.token.get().strip()
         if self.enabled.get() and not TOKEN.fullmatch(token):
             self.status.set("令牌格式无效，设置未应用")
@@ -80,30 +82,69 @@ class TelegramPage:
             self.cfg.pop("owner", None)
         self.cfg.update(token=token, role=PERMISSIONS.index(self.role.get()), enabled=self.enabled.get(),
                         name=self.name.get().strip()[:32] or "电脑", **{k:v.get() for k,v in self.flags.items()})
-        self.persist()
+        self.persist(retest=test)
 
-    def persist(self):
-        self.close()
+    def persist(self, *, retest=True):
+        bot = self.controller.bot
+        enabled = self.cfg.get("enabled")
+        # Never reuse a connection across identity or authorization changes.
+        same_identity = bool(enabled and bot and all(
+            self.cfg.get(k) == bot.config.get(k) for k in ("token", "owner")))
+        reuse = (not retest and same_identity and
+                 (not self.cfg.get("owner") or all(
+                     self.cfg.get(k) == bot.config.get(k) for k in ("role", "photo"))))
+        if not reuse:
+            self.close()
         if self.app.preview:
             return
         try:
             settings(self.cfg)
         except Exception:
+            if reuse:
+                self.close()
             self.status.set("无法保存本机凭据，本次连接已关闭，重启前请重试")
             return
-        if self.cfg.get("enabled"):
+        if reuse:
+            bot.config = dict(self.cfg)
+            if self.pending:
+                self.status.set(f"已保存 · 待确认账号 {self.pending}，请核对后点确认绑定")
+            elif self.controller.online:
+                self.show_connection(bot.username, saved=True)
+            else:
+                self.status.set("已保存 · 等待连接")
+        elif enabled:
             self.connect()
         else:
-            self.status.set("已关闭")
+            self.status.set("已保存 · 已关闭")
 
     def connect(self):
         if not TOKEN.fullmatch(self.cfg.get("token", "")):
             self.status.set("请重新填写令牌")
             return
         self.status.set("正在验证令牌…")
-        bot = Bot(self.cfg, self.app.events)
+        bot = Bot(self.cfg, queue.Queue())
         self.controller.attach(bot)
         bot.start()
+        self.app.root.after(50, self.drain, bot)
+
+    def drain(self, bot):
+        # Keep remote commands off the worker log queue. All Tk access stays on the UI thread.
+        if bot is not self.controller.bot or self.app.closing:
+            return
+        try:
+            for _ in range(16):
+                try:
+                    _, args = bot.events.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self.event(*args)
+                except Exception as exc:
+                    trace("failed","desktop",error=exc)
+                    self.status.set("远程操作未完成，请用 /status 重试")
+        finally:
+            if bot is self.controller.bot and not self.app.closing:
+                self.app.root.after(50, self.drain, bot)
 
     def close(self):
         self.pending = None
@@ -120,6 +161,9 @@ class TelegramPage:
 
     def begin(self):
         bot = self.controller.bot
+        if self.token.get().strip() != self.cfg.get("token", ""):
+            self.status.set("令牌已改变，请先保存并测试连接")
+            return
         if not bot or not bot.username or self.cfg.get("owner"):
             self.status.set("请先连接机器人并解除已有绑定")
             return
@@ -133,20 +177,38 @@ class TelegramPage:
         if not self.pending or time.monotonic() >= self.deadline:
             self.status.set("没有有效申请，请重新生成链接")
             return
-        self.cfg["owner"] = self.pending
+        if self.token.get().strip() != self.cfg.get("token", ""):
+            self.status.set("令牌已改变，请保存并测试连接后重新配对")
+            return
+        self.cfg.update(owner=self.pending, role=PERMISSIONS.index(self.role.get()),
+                        photo=self.flags["photo"].get())
         self.persist()
 
+    def show_connection(self, username, *, saved=False):
+        owner = self.cfg.get("owner")
+        hint = "等待绑定"
+        if owner:
+            mode = "私聊发送 /status 查看面板" if self.controller.role else "已关闭控制与查询"
+            hint = f"已绑定 {owner} · {PERMISSIONS[self.controller.role]} · {mode}"
+        prefix = "已保存 · " if saved else ""
+        self.status.set(f"{prefix}已连接 @{username} · {hint}")
+
     def event(self, bot, epoch, kind, value, sent):
-        if bot is not self.controller.bot or epoch != bot.epoch or time.monotonic() - sent > 10:
+        if bot is not self.controller.bot or epoch != bot.epoch:
             return
+        elapsed = time.monotonic() - sent
+        if elapsed > 10 and kind not in ("online","offline","menu"):
+            trace("expired",kind,elapsed)
+            return
+        trace("desktop",kind,elapsed,bot.events.qsize())
         if kind == "online":
-            owner = self.cfg.get("owner")
-            hint = "等待绑定"
-            if owner:
-                mode = "私聊发送 /status 查看面板" if self.controller.role else "仅通知"
-                hint = f"已绑定 {owner} · {mode}"
-            self.status.set(f"已连接 @{value} · {hint}")
+            self.show_connection(value)
             self.controller.connected()
+        elif kind == "delivery_error":
+            label = {"photo":"截图", "notice":"通知"}.get(value,"面板")
+            if value in ("new","edit"):
+                self.controller.panel_failed = True
+            self.status.set(f"{label}发送失败，接收仍在运行。请发送 /status 重试，详情见 logs/telegram.log")
         elif kind == "offline":
             self.status.set(value)
             self.controller.online = False
@@ -157,6 +219,6 @@ class TelegramPage:
                 self.secret = ""
                 self.link.set("")
                 self.pending = uid
-                self.status.set(f"请核对申请人的 Telegram 数字 ID {uid}，确认是本人后点确认绑定。")
+                self.status.set(f"请核对申请人的 Telegram 数字 ID {uid}，确认绑定将同时保存所选权限和截图授权。")
         else:
             self.controller.handle(kind, value)

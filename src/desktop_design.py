@@ -230,7 +230,12 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     title = ttk.Frame(header); title.pack(side='left', fill='x', expand=True)
     ttk.Label(title, textvariable=app.page_title, style='PageTitle.TLabel').pack(anchor='w')
     ttk.Label(title, textvariable=app.page_description, style='Muted.TLabel').pack(anchor='w', pady=(6,0))
-    app.save_button = ttk.Button(header, text='保存配置', command=app._save)
+    def save_current_page():
+        if app.notebook.select() == str(app.telegram.page):
+            return app.telegram.save(test=False)
+        return app._save()
+
+    app.save_button = ttk.Button(header, text='保存配置', command=save_current_page)
     app.save_button.pack(side='right')
     actions = ttk.Frame(body, padding=(24, 0, 24, 18)); actions.pack(fill='x')
     app.status_label = ttk.Label(actions, textvariable=app.status, style='Status.TLabel')

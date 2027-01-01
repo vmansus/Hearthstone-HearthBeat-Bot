@@ -3,6 +3,7 @@ from pathlib import Path
 import queue
 import tempfile
 import time
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -14,6 +15,11 @@ def message(uid, text="/status", chat="private"):
 
 
 class TransportTests(unittest.TestCase):
+    def setUp(self):
+        logger = patch("src.telegram_transport.trace")
+        logger.start()
+        self.addCleanup(logger.stop)
+
     def test_only_owner_private(self):
         q = queue.Queue()
         bot = Bot({"owner":11},q)
@@ -34,9 +40,95 @@ class TransportTests(unittest.TestCase):
         cb["message"]["message_id"] = 43
         bot.receive({"callback_query":cb})
         self.assertTrue(bot.events.empty())
+        self.assertIn("/status",bot.acks.get_nowait()[3]["text"])
         cb["message"]["message_id"] = 42
         bot.receive({"callback_query":cb})
         self.assertEqual(bot.events.get_nowait()[1][3],"key")
+
+    def test_blocked_poll_upload_and_ack_do_not_delay_panel(self):
+        bot = Bot({"owner":11,"role":2,"photo":True},queue.Queue())
+        release = threading.Event()
+        blocked = {k:threading.Event() for k in ("getUpdates","sendPhoto","answerCallbackQuery")}
+        edited = threading.Event()
+        def api(method, **kw):
+            if method == "getMe":
+                return {"username":"demo"}
+            if method=="getUpdates" and kw["offset"]==-1:
+                return []
+            if method in blocked:
+                blocked[method].set()
+                release.wait(5)
+                return []
+            if method=="editMessageText":
+                edited.set()
+                return True
+            raise AssertionError(method)
+        bot.post = api
+        bot.panel = 9
+        with patch("src.telegram_transport.photo",return_value=b"test"):
+            bot.start()
+            try:
+                self.assertTrue(blocked["getUpdates"].wait(2))
+                bot.enqueue("ack", {"callback_query_id":"cb"})
+                self.assertTrue(bot.enqueue("photo",object()))
+                self.assertTrue(blocked["sendPhoto"].wait(2))
+                self.assertTrue(blocked["answerCallbackQuery"].wait(2))
+                self.assertFalse(bot.enqueue("photo",object()))
+                bot.enqueue("edit",("test",[]))
+                self.assertTrue(edited.wait(1))
+            finally:
+                bot.stop.set()
+                release.set()
+                bot.join(2)
+
+    def test_photo_timeout_does_not_invalidate_panel(self):
+        bot = Bot({"owner":11,"role":2,"photo":True},queue.Queue())
+        epoch = bot.epoch
+        bot.panel = 42
+        bot.enqueue("photo",object())
+        with patch("src.telegram_transport.photo",side_effect=TimeoutError):
+            thread=threading.Thread(target=bot.sender,args=(bot.photos,),daemon=True)
+            thread.start()
+            try:
+                self.assertEqual(bot.events.get(timeout=2)[1][2],"delivery_error")
+                self.assertEqual(bot.notices.get(timeout=2)[2],"notice")
+            finally:
+                bot.stop.set()
+                thread.join(2)
+        self.assertFalse(bot.photo_busy.locked())
+        self.assertEqual(bot.epoch,epoch)
+        self.assertEqual(bot.panel,42)
+
+    def test_latest_panel_wins(self):
+        bot = Bot({"owner":11},queue.Queue())
+        bot.enqueue("new",("first",[]))
+        for i in range(100):
+            bot.enqueue("edit",(str(i),[]))
+        self.assertEqual(bot.out.qsize(),1)
+        self.assertEqual(bot.out.get_nowait()[2:],("new",("99",[])))
+
+    def test_reconnect_keeps_only_fresh_status_request(self):
+        bot = Bot({"owner":11,"role":2},queue.Queue())
+        def api(method, **kw):
+            if method == "getMe":
+                return {"username":"demo"}
+            if kw["offset"] == -1:
+                return [{"update_id":7,"message":message(11,"/status")}]
+            bot.stop.set()
+            return []
+        bot.post = api
+        bot.run()
+        self.assertEqual(bot.events.get_nowait()[1][2],"online")
+        self.assertEqual(bot.events.get_nowait()[1][2],"menu")
+
+    def test_expired_panel_click_only_requests_menu(self):
+        bot = Bot({"owner":11,"role":2},queue.Queue())
+        cb = dict(id="x",message=dict(message(11),message_id=43),data="old.execute")
+        cb["from"] = {"id":11}
+        bot.receive({"callback_query":cb})
+        bot.receive({"callback_query":cb})
+        self.assertEqual(bot.events.get_nowait()[1][2],"menu")
+        self.assertTrue(bot.events.empty())
 
     def test_flush_backlog(self):
         bot = Bot({"owner":11},queue.Queue())
@@ -44,7 +136,7 @@ class TransportTests(unittest.TestCase):
             if method == "getMe":
                 return {"username":"demo"}
             if kw["offset"] == -1:
-                return [{"update_id":7, "message":message(11)}]
+                return [{"update_id":7, "message":message(11,"/threshold 10")}]
             bot.stop.set()
             return []
         bot.post = Mock(side_effect=api)
@@ -64,6 +156,10 @@ class TransportTests(unittest.TestCase):
 class DesktopTests(unittest.TestCase):
     def setUp(self):
         import desktop_app
+        for target in ("src.telegram_transport.trace", "src.telegram_control.trace", "src.telegram_page.trace"):
+            logger = patch(target)
+            logger.start()
+            self.addCleanup(logger.stop)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         env = patch.dict(os.environ,EMBERARK_DATA_DIR=d.name)
@@ -217,3 +313,135 @@ class DesktopTests(unittest.TestCase):
         self.c.send = Mock()
         self.c.handle("button",key)
         self.c.send.assert_called_once()
+
+    def test_rebind_persists_selected_role_and_revokes_previous_owner(self):
+        from src.telegram_page import PERMISSIONS
+        page = self.app.telegram
+        page.cfg.update(owner=11,role=2,photo=True)
+        page.save()
+        page.unbind()
+        self.assertEqual(page.cfg["role"],1)
+        self.assertFalse(page.flags["photo"].get())
+        page.pending = 12
+        page.deadline = time.monotonic() + 60
+        page.role.set(PERMISSIONS[2])
+        page.approve()
+        self.assertEqual(page.cfg["role"],2)
+        self.assertFalse(page.cfg["photo"])
+        bot = Bot(page.cfg,queue.Queue())
+        self.c.attach(bot)
+        self.c.connected()
+        bot.receive({"message":message(11)})
+        self.assertTrue(bot.events.empty())
+        bot.receive({"message":message(12)})
+        page.event(*bot.events.get_nowait()[1])
+        _,_,_,(body,rows) = bot.out.get_nowait()
+        self.assertIn("完整控制",body)
+        self.assertIn("控制与设置",str(rows))
+        self.assertNotIn("游戏截图",str(rows))
+
+    def test_rebind_keeps_readonly_unless_explicitly_changed(self):
+        page = self.app.telegram
+        page.save()
+        page.unbind()
+        page.pending = 12
+        page.deadline = time.monotonic() + 60
+        page.approve()
+        bot = Bot(page.cfg,queue.Queue())
+        self.c.attach(bot)
+        self.c.connected()
+        self.c.handle("menu",None)
+        _,_,_,(body,rows) = bot.out.get_nowait()
+        self.assertIn("只读查询",body)
+        self.assertNotIn("控制与设置",str(rows))
+
+    def test_cannot_approve_request_for_changed_bot(self):
+        page = self.app.telegram
+        page.pending = 12
+        page.deadline = time.monotonic() + 60
+        page.token.set("changed")
+        page.approve()
+        self.assertFalse(page.cfg.get("owner"))
+
+    def test_header_save_applies_remote_role_without_saving_game_edits(self):
+        page = self.app.telegram
+        self.app.notebook.select(page.page)
+        self.app._save = Mock()
+        self.app.preview = False
+        self.bot.config.update(role=1,token="123456:"+"x"*35)
+        page.cfg.update(self.bot.config)
+        page.enabled.set(True)
+        page.token.set(self.bot.config["token"])
+        page.role.set("完整控制")
+        page.flags["photo"].set(True)
+        with patch("src.telegram_page.settings") as persist, patch.object(Bot,"start"):
+            self.app.save_button.invoke()
+        self.assertEqual(2,persist.call_args.args[0]["role"])
+        self.assertTrue(self.c.bot.config["photo"])
+        self.assertEqual(11,self.c.bot.config["owner"])
+        self.assertEqual(2,self.c.role)
+        self.app._save.assert_not_called()
+        self.app.notebook.select(1)
+        self.app.save_button.invoke()
+        self.app._save.assert_called_once_with()
+
+    def test_header_notification_save_keeps_panel_and_pairing(self):
+        page = self.app.telegram
+        self.app.notebook.select(page.page)
+        self.app.preview = False
+        self.bot.config.update(token="123456:"+"y"*35,photo=False)
+        page.cfg.update(self.bot.config)
+        page.enabled.set(True)
+        page.token.set(self.bot.config["token"])
+        page.role.set("完整控制")
+        page.flags["daily"].set(False)
+        key = self.key("view")
+        with patch("src.telegram_page.settings"), patch.object(Bot,"start") as start:
+            self.app.save_button.invoke()
+            self.assertIn(key,self.c.keys)
+            self.assertFalse(self.bot.config["daily"])
+            self.bot.config.pop("owner")
+            page.cfg.pop("owner")
+            page.pending = 42
+            page.role.set("只读查询")
+            self.app.save_button.invoke()
+            self.assertEqual(page.pending,42)
+            start.assert_not_called()
+            page.save()
+            start.assert_called_once()
+
+    def test_invalid_token_does_not_save_from_header(self):
+        page = self.app.telegram
+        self.app.notebook.select(page.page)
+        self.app.preview = False
+        page.enabled.set(True)
+        page.token.set("bad")
+        with patch("src.telegram_page.settings") as persist:
+            self.app.save_button.invoke()
+        persist.assert_not_called()
+        self.assertIn("令牌格式无效",page.status.get())
+
+    def test_photo_clicked_while_events_update_in_flight(self):
+        self.app.process = Mock()
+        self.app.bound_client = Mock()
+        self.bot.config["photo"] = True
+        self.c.display("home")
+        photo = self.key("photo")
+        logs = next(k for k,v in self.c.keys.items() if v[1]=="logs")
+        old_control = self.key("confirm")
+        self.c.handle("button",logs)
+        self.c.handle("button",old_control)
+        self.assertEqual(self.c.page,"logs")
+        self.c.handle("button",photo)
+        self.assertEqual(self.bot.photos.qsize(),1)
+        self.assertEqual(self.c.page,"home")
+
+    def test_status_drains_independently_of_worker_poll(self):
+        page = self.app.telegram
+        self.bot.username = "demo"
+        self.bot.receive({"message":message(11," /status@demo ")})
+        with patch.object(self.app.root,"after") as after:
+            page.drain(self.bot)
+            after.assert_called_once()
+        self.assertEqual(self.bot.out.get_nowait()[2],"new")
+        self.assertTrue(self.bot.events.empty())
