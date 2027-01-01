@@ -34,6 +34,7 @@ class TransportTests(unittest.TestCase):
         cb["message"]["message_id"] = 43
         bot.receive({"callback_query":cb})
         self.assertTrue(bot.events.empty())
+        self.assertIn("/status",bot.post.call_args.kwargs["text"])
         cb["message"]["message_id"] = 42
         bot.receive({"callback_query":cb})
         self.assertEqual(bot.events.get_nowait()[1][3],"key")
@@ -217,3 +218,52 @@ class DesktopTests(unittest.TestCase):
         self.c.send = Mock()
         self.c.handle("button",key)
         self.c.send.assert_called_once()
+
+    def test_rebind_persists_selected_role_and_revokes_previous_owner(self):
+        from src.telegram_page import PERMISSIONS
+        page = self.app.telegram
+        page.cfg.update(owner=11,role=2,photo=True)
+        page.save()
+        page.unbind()
+        self.assertEqual(page.cfg["role"],1)
+        self.assertFalse(page.flags["photo"].get())
+        page.pending = 12
+        page.deadline = time.monotonic() + 60
+        page.role.set(PERMISSIONS[2])
+        page.approve()
+        self.assertEqual(page.cfg["role"],2)
+        self.assertFalse(page.cfg["photo"])
+        bot = Bot(page.cfg,queue.Queue())
+        self.c.attach(bot)
+        self.c.connected()
+        bot.receive({"message":message(11)})
+        self.assertTrue(bot.events.empty())
+        bot.receive({"message":message(12)})
+        page.event(*bot.events.get_nowait()[1])
+        _,(body,rows) = bot.out.get_nowait()
+        self.assertIn("完整控制",body)
+        self.assertIn("控制与设置",str(rows))
+        self.assertNotIn("游戏截图",str(rows))
+
+    def test_rebind_keeps_readonly_unless_explicitly_changed(self):
+        page = self.app.telegram
+        page.save()
+        page.unbind()
+        page.pending = 12
+        page.deadline = time.monotonic() + 60
+        page.approve()
+        bot = Bot(page.cfg,queue.Queue())
+        self.c.attach(bot)
+        self.c.connected()
+        self.c.handle("menu",None)
+        _,(body,rows) = bot.out.get_nowait()
+        self.assertIn("只读查询",body)
+        self.assertNotIn("控制与设置",str(rows))
+
+    def test_cannot_approve_request_for_changed_bot(self):
+        page = self.app.telegram
+        page.pending = 12
+        page.deadline = time.monotonic() + 60
+        page.token.set("changed")
+        page.approve()
+        self.assertFalse(page.cfg.get("owner"))

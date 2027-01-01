@@ -150,7 +150,7 @@ class TelegramPage:
             owner = self.cfg.get("owner")
             hint = "等待绑定"
             if owner:
-                mode = "私聊发送 /status 查看面板" if self.controller.role else "仅通知"
+                mode = "私聊发送 /status 查看面板" if self.controller.role else "已关闭控制与查询"
                 hint = f"已绑定 {owner} · {PERMISSIONS[self.controller.role]} · {mode}"
             self.status.set(f"已连接 @{value} · {hint}")
             self.controller.connected()

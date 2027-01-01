@@ -132,12 +132,18 @@ class Bot(threading.Thread):
         if not uid:
             return
         if cb:
-            if uid == self.config.get("owner") and msg.get("message_id") == self.panel:
+            if uid == self.config.get("owner"):
                 data = cb.get("data", "")
-                if data.startswith(self.epoch + "."):
+                active = (self.panel is not None and msg.get("message_id") == self.panel
+                          and data.startswith(self.epoch + "."))
+                reply = {}
+                if active:
                     self.emit("button", data.split(".", 1)[1])
+                else:
+                    reply["text"] = ("当前仅接收通知，请在电脑修改权限" if self.config.get("role") == 0
+                                     else "面板已失效，请发送 /status 获取新面板")
                 try:
-                    self.post("answerCallbackQuery", callback_query_id=cb["id"])
+                    self.post("answerCallbackQuery", callback_query_id=cb["id"], **reply)
                 except ValueError:
                     pass
             return
