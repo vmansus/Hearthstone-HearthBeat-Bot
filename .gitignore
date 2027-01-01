@@ -58,3 +58,6 @@ reasonix.toml
 ui/
 **/obj/
 **/bin/
+
+telegram.dat
+telegram.new

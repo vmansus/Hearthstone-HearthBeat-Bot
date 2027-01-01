@@ -173,7 +173,11 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
             command = line.strip()
             try:
                 import FSM_action as fsm
-                if command == "stop_after_game":
+                if command == "reload_deck":
+                    fsm.pending_deck = str(load_config().get("deck_name", "")).strip()
+                elif command in ("telegram:on", "telegram:off"):
+                    fsm.telegram_enabled = command == "telegram:on"
+                elif command == "stop_after_game":
                     fsm.request_stop_after_game()
                 elif command == "stop_now":
                     fsm.request_immediate_stop()
@@ -393,7 +397,7 @@ class DesktopApp:
         if path:
             self.launcher_exe.set(path)
 
-    def _save(self):
+    def _save(self, remote=False):
         from src.match_options import MatchOptions
         from src.daily_schedule import DailyWindow
         from web_ui import load_config, save_config
@@ -445,6 +449,8 @@ class DesktopApp:
                     not self.launcher_exe.get().strip()):
                 raise ValueError("通过战网启动需要指定 Battle.net.exe 路径")
         except (ValueError, StopIteration) as exc:
+            if remote:
+                return False
             self.messagebox.showerror("配置有误", str(exc) or "请选择有效的表情")
             return False
         config = load_config()
@@ -465,6 +471,10 @@ class DesktopApp:
                       daily_end=self.daily_end.get().strip())
         if config != before:
             save_config(config)
+            if remote and any(load_config().get(k) != v for k,v in config.items() if before.get(k) != v):
+                return False
+            if config['deck_name'] != before.get('deck_name'):
+                self._send_control('reload_deck')
             self._send_control('log_level:'+self.log_level.get())
             self._append("配置已保存。")
         self.applied_schedule_enabled = self.schedule_enabled.get()
@@ -472,7 +482,7 @@ class DesktopApp:
         self.applied_daily_end = self.daily_end.get().strip()
         return True
 
-    def _start(self, scheduled=False, schedule_key=None):
+    def _start(self, scheduled=False, schedule_key=None, remote=False):
         if getattr(getattr(self,'updates',None),'armed',False):
             self._append('已安排更新交接，等待旧 Worker 退出；未启动重复任务。')
             return
@@ -480,7 +490,8 @@ class DesktopApp:
         if self.process is not None or self.launch_pending:
             return
         game_path = self.game_exe.get().strip()
-        if not self._save():
+        self._remote_start = remote
+        if not (self._save(remote=True) if remote else self._save()):
             return
         self.start_source = RECOMMENDATION_SOURCES[self.recommendation_source.get()]
         native = Path(self.native_dir.get())
@@ -504,10 +515,13 @@ class DesktopApp:
                 (Path(game_path).parent / "Logs").resolve()):
             self._start_error("日志目录必须属于指定的炉石客户端", scheduled)
             return
-        stopped = stop_legacy_bots()
+        stopped = () if remote else stop_legacy_bots()
         if stopped:
             self._append(f"已接管旧命令行自动对战进程：{', '.join(map(str, stopped))}")
         if another_bot_is_running(game_path):
+            if remote:
+                self.status.set("已有任务，未重复启动")
+                return
             if scheduled:
                 self.status.set('当前客户端已有自动对战进程，统计面板可正常查看。')
                 self.next_schedule_attempt=time.monotonic()+60
@@ -546,7 +560,7 @@ class DesktopApp:
         if scheduled:
             self.next_schedule_attempt = time.monotonic() + 60
             self.schedule_running_key = None
-        elif not getattr(self,'_update_handoff_start',False):
+        elif not getattr(self,'_update_handoff_start',False) and not getattr(self,'_remote_start',False):
             self.messagebox.showerror("启动失败", message)
 
     def _locate_client(self, generation, game_path, launcher_path, mode, recovery=False):
@@ -650,6 +664,8 @@ class DesktopApp:
                 errors="replace", bufsize=1,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.last_worker_pid=self.process.pid
+            if getattr(self,'telegram',None) and self.telegram.controller.bot and self.telegram.cfg.get("owner"):
+                self._send_control("telegram:on")
         except OSError as exc:
             if self._worker_job is not None:
                 self._worker_job.close()
@@ -769,7 +785,21 @@ class DesktopApp:
         self.stop_for_schedule = False
         self.status.set("定时任务已停止，等待下次时段")
 
+    def _telegram_call(self, method, *args):
+        page = getattr(self, "telegram", None)
+        if page and page.controller.bot:
+            try:
+                if method == "event":
+                    page.event(*args)
+                else:
+                    getattr(page.controller, method)(*args)
+            except Exception as exc:
+                page.status.set("远程操作未完成，请重新查询 · " + type(exc).__name__)
+
     def _append(self, line):
+        self._telegram_call("observe", line)
+        if line.startswith("@hb:"):
+            return
         self._log_filter.minimum=self.log_level.get()
         if not self._log_filter.accepts(line):
             return
@@ -862,6 +892,8 @@ class DesktopApp:
                 break
             if kind == "log":
                 self._append(value)
+            elif kind == "telegram":
+                self._telegram_call("event", *value)
             elif kind == 'update':
                 self.updates.event(*value)
             elif kind=='client_progress':
@@ -941,12 +973,15 @@ class DesktopApp:
             self.stop_requested_at = None
         self._tick_recovery()
         self.updates.tick()
+        self._telegram_call("tick")
         if self.closing and self.process is None and not self.launch_pending:
             self.root.destroy()
             return
         self.root.after(250, self._poll)
 
     def _close(self):
+        if getattr(self, "telegram", None):
+            self.telegram.close()
         self.automation_requested=False
         if self.process is None and not self.launch_pending:
             self.root.destroy()

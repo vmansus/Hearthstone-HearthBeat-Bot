@@ -258,9 +258,11 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     app._build_natural_page(notebook)
     build_rank_hold_page(app,notebook)
     build_updates_page(app,notebook)
-    labels = ('统计总览', '自动对战', '客户端与定时', '自然操作', '段位保持', '程序更新')
+    from src.telegram_page import TelegramPage
+    app.telegram = TelegramPage(app, notebook)
+    labels = ('统计总览', '自动对战', '客户端与定时', '自然操作', '段位保持', '程序更新', '远程控制')
     descriptions = ('段位、胜率、通行证等级与金币余额。', '配置对战行为，随时查看运行进展。',
-                    '选择客户端、卡组与每天的运行时段。', '出牌优先，空闲时更自然。', '保持钻石1，并在匹配前保护传说晋级边界。', '后台准备新版，在对局结束后切换。')
+                    '选择客户端、卡组与每天的运行时段。', '出牌优先，空闲时更自然。', '保持钻石1，并在匹配前保护传说晋级边界。', '后台准备新版，在对局结束后切换。', '绑定个人 Telegram 机器人，远程查询状态和控制任务。')
     buttons = []
     for index, text in enumerate(labels):
         b = tk.Button(nav, text=f'{index+1:02d}    {text}', command=lambda i=index:notebook.select(i),

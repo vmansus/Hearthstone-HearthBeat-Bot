@@ -1,0 +1,396 @@
+"""Telegram commands are dispatched on the desktop thread, never in the worker."""
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+import queue
+import secrets
+import time
+
+from src.daily_schedule import DailyWindow
+from src.queue_mode import QUEUE_MODE_LABELS
+
+
+class Controller:
+    def __init__(self, app):
+        self.app = app
+        self.bot = None
+        self.online = False
+        self.history = deque(maxlen=15)
+        self.keys = {}
+        self.counts = [0, 0, 0]
+        self.losses = 0
+        self.game = None
+        self.turn = ""
+        self.ai = ""
+        self.problem = ""
+        self.changed = 0
+        self.sent = False
+        self.watch = self.refresh = 0
+        self.last = {}
+        self.started = time.monotonic()
+        self.page = "home"
+        self.period = datetime.now().strftime("%Y-%m-%d %H")
+        self.plan = ""
+        self.next_tick = 0
+
+    def attach(self, bot):
+        if self.bot:
+            self.bot.stop.set()
+        self.bot = bot
+        self.online = False
+        self.keys.clear()
+        self.watch = 0
+        self.problem = self.turn = self.ai = ""
+        self.sent = False
+        self.last.clear()
+        self.app._send_control("telegram:on" if bot and bot.config.get("owner") else "telegram:off")
+
+    def connected(self):
+        self.online = True
+        self.keys.clear()
+        if self.bot.config.get("owner"):
+            if self.role:
+                self.display("home", "连接成功", new=True)
+            else:
+                self.send("notice", ("已连接 · 仅通知", False))
+
+    @property
+    def role(self):
+        return self.bot.config["role"]
+
+    def send(self, kind, data):
+        if self.online and self.bot.config.get("owner"):
+            try:
+                self.bot.out.put_nowait((kind, data))
+            except queue.Full:
+                self.app.telegram.status.set("消息队列已满，请检查连接")
+
+    def notice(self, key, text):
+        self.history.append(time.strftime("%H:%M ") + text.splitlines()[0][:90])
+        if self.bot and self.bot.config.get(key):
+            self.send("notice", (self.bot.config["name"] + " · " + text, key == "alert"))
+
+    def incident(self, value):
+        if value == self.problem:
+            return
+        if self.sent and not value:
+            self.notice("recovery", self.problem + " · 等待状态已解除")
+        self.problem = value
+        self.changed = time.monotonic()
+        self.sent = False
+
+    def observe(self, line):
+        if not self.bot:
+            return
+        if line.startswith("@hb:"):
+            _, game, turn, side, rate, state = line.split(":")
+            if self.game != game:
+                self.game = game
+                self.ai = ""
+            self.turn = "结算中" if side == "end" else f"回合 {int(turn)} · " + ("我方" if side == "me" else "对手")
+            if rate.isdecimal():
+                self.ai = "最近 AI 胜率 " + rate + "%"
+            self.incident({"flow":"推荐数据等待", "retry":"出牌持续重试"}.get(state, ""))
+        elif "换牌确认未获回执" in line or "confirmation_not_observed" in line:
+            self.incident("换牌未确认")
+        elif "盒子换牌动作已提交" in line:
+            self.turn = "换牌已提交"
+            self.incident("")
+        elif "结算页面尚未推进" in line:
+            self.incident("结算未推进")
+        elif "已选择卡组：" in line:
+            self.plan = self.selection()
+            self.turn = "准备匹配"
+            self.ai = ""
+            self.incident("")
+        elif line.startswith("统计已更新："):
+            outcome = line.split(" · ")[-1].strip()
+            if outcome in ("win","loss","draw"):
+                index = ("win","loss","draw").index(outcome)
+                self.counts[index] += 1
+                self.losses = self.losses + 1 if index == 1 else 0
+                self.notice("result", ("胜利","失败","平局")[index] + " · " + self.plan + "\n" + self.record())
+                if self.losses == 3:
+                    self.notice("streak", "已经连续失利三局")
+                self.turn = "结算中"
+                self.ai = ""
+                self.incident("")
+        elif line.startswith("自动对战已启动"):
+            self.keys.clear()
+            self.counts = [0,0,0]
+            self.started = time.monotonic()
+            self.losses = 0
+            self.plan = self.selection()
+            self.notice("task", "任务启动 · " + self.plan)
+        elif line.startswith("自动对战进程已退出"):
+            self.keys.clear()
+            self.notice("task" if "代码 0）" in line else "alert", "自动任务已退出\n" + self.record())
+            self.problem = self.turn = self.ai = ""
+            self.sent = False
+        elif line.startswith(("检测到绑定客户端闪退", "连续确认客户端处于关闭", "自动恢复已暂停", "自动恢复失败")):
+            self.notice("alert", "游戏退出或连接中断，请检查自动恢复状态")
+        elif line.startswith(("启动失败", "启动前检查未通过", "检测到炉石客户端退出")):
+            self.notice("alert", "客户端启动或运行异常，请检查电脑端")
+        elif line.startswith("已绑定炉石"):
+            self.history.append("已绑定客户端")
+
+    def record(self):
+        w,l,d = self.counts
+        return f"本次 {w} 胜 {l} 负 {d} 平" + (f" · {100*w/(w+l+d):.1f}%" if w+l+d else "")
+
+    def assets(self):
+        p = self.app.statistics_panel
+        return (f"狂野 {p.values['wild'].get()} · 标准 {p.values['standard'].get()}\n"
+                f"通行证 {p.account_values['pass_level'].get()} · 金币 {p.account_values['gold'].get()}（最近读取）")
+
+    def tick(self):
+        now = time.monotonic()
+        if not self.online or not self.bot.config.get("owner") or now < self.next_tick:
+            return
+        self.next_tick = now + 1
+        if self.problem and not self.sent and now - self.changed >= (12 if "换牌" in self.problem else 30):
+            self.notice("alert", "⚠ " + self.problem + "，请检查游戏")
+            self.sent = True
+        p = self.app.statistics_panel
+        for key, var in (("狂野",p.values["wild"]), ("标准",p.values["standard"]),
+                         ("通行证",p.account_values["pass_level"]), ("新版",self.app.updates.status)):
+            value = var.get()
+            if key == "新版":
+                if value.startswith("有更新可用") and self.last.get(key) != value:
+                    self.notice("update", value)
+            elif value and "尚未" not in value and self.last.get(key, value) != value:
+                self.notice("level" if key=="通行证" else "rank", key+" · "+value)
+            self.last[key] = value
+        hour = datetime.now().strftime("%Y-%m-%d %H")
+        if hour != self.period:
+            if hour[:10] != self.period[:10] and self.bot.config.get("daily"):
+                self.notice("daily", self.report(self.period[:10]))
+            if self.app.process:
+                self.notice("hourly", self.record()+"\n"+self.assets())
+            self.period = hour
+        sig = (self.app.status.get(), self.turn, self.problem, tuple(self.counts), self.assets())
+        if self.role and self.page == "home" and now >= self.refresh and (self.watch > now or self.last.get("sig") != sig):
+            self.display("home")
+            self.last["sig"] = sig
+
+    def report(self, date):
+        from src.statistics_service import client_key
+        panel = self.app.statistics_panel
+        if not panel.store:
+            return "暂无统计"
+        with panel.store.connect() as db:
+            rows = db.execute("""SELECT deck_name,sum(result='win'),sum(result='loss'),sum(result='draw')
+                FROM games WHERE client_key=? AND date(finished_at,'localtime')=? GROUP BY deck_name""",
+                (client_key(self.app.game_exe.get()),date)).fetchall()
+        return date+" 战报\n" + ("\n".join(f"{n} · {w}胜 {l}负 {d}平" for n,w,l,d in rows)[:3000] or "暂无已结算对局")+"\n"+self.assets()
+
+    def selection(self):
+        return self.app.queue_mode.get()+" · "+(self.app.deck_name.get() or "客户端当前卡组")
+
+    def fields(self):
+        a = self.app
+        return {"模式":a.queue_mode, "卡组":a.deck_name, "投降阈值":a.threshold,
+                "自动投降":a.concede_enabled, "段位保持":a.rank_hold_enabled,
+                "推荐来源":a.recommendation_source, "定时":a.schedule_enabled,
+                "开始时间":a.daily_start,"结束时间":a.daily_end,
+                "自然操作":a.natural_vars["natural_enabled"], "频率":a.natural_frequency,
+                "主动表情":a.natural_vars["natural_emote_enabled"],"回应表情":a.natural_vars["natural_reply_enabled"],
+                "开局表情":a.start_enabled,"结束表情":a.end_enabled,
+                "异常恢复":a.recovery_enabled, "开局内容":a.start_emote, "结束内容":a.end_emote,
+                "主动内容":a.natural_emote, "回应内容":a.natural_reply_emote,
+                "查看手牌":a.natural_vars["natural_hand"], "查看场面":a.natural_vars["natural_board"],
+                "操作节奏":a.natural_vars["natural_timing"], "空闲动作":a.natural_vars["natural_idle"]}
+
+    def scope(self):
+        a = self.app
+        return (a.launch_generation, a.process, self.game, a.status.get(), a.game_exe.get(),
+                a.launcher_exe.get(), tuple(v.get() for v in self.fields().values()),
+                a.updates.status.get())
+
+    def handle(self, kind, value):
+        if not self.role:
+            return
+        if kind == "menu":
+            return self.display("home", new=True)
+        if kind == "input" and self.role == 2:
+            cmd, *args = value.split()
+            if cmd == "/threshold" and int(args[0]) <= 100:
+                return self.confirm({"投降阈值":str(int(args[0]))})
+            if cmd == "/schedule":
+                try:
+                    DailyWindow(*args)
+                except ValueError:
+                    return self.display("settings","时段无效")
+                return self.confirm({"开始时间":args[0],"结束时间":args[1],"定时":True})
+            return self.display("settings","请输入 0 到 100")
+        if kind != "button":
+            return
+        item = self.keys.pop(value, None)
+        if not item:
+            return
+        action, arg, deadline, scope = item
+        if time.monotonic() >= deadline or (scope and scope != self.scope()):
+            return self.display("home","按钮过期或任务已变化，请重新选择")
+        if action == "view":
+            return self.display(arg)
+        if action == "watch":
+            self.watch = 0 if self.watch > time.monotonic() else time.monotonic()+300
+            return self.display("home")
+        if action == "photo" and self.bot.config.get("photo"):
+            if self.app.process and self.app.bound_client:
+                self.send("photo", self.app.bound_client)
+                return self.display("home","已请求绑定窗口截图")
+            return self.display("home","暂无绑定窗口")
+        if self.role != 2:
+            return
+        if action == "confirm":
+            return self.confirm(arg)
+        if action == "execute":
+            self.keys.clear()
+            return self.display("home",self.execute(arg))
+
+    def confirm(self, arg):
+        if isinstance(arg,dict):
+            info = self.selection()+"\n"+"\n".join(f"{k}　{self.fields()[k].get()} → {v}" for k,v in arg.items())
+            if "定时" in arg:
+                info += "\n按电脑时间执行，可能立即启动，到期关闭绑定游戏。起止相同为全天。"
+            elif "模式" in arg or "卡组" in arg:
+                info += "\n匹配前生效。排位可能影响段位。"
+            elif "推荐来源" in arg:
+                info += "\n下次启动任务生效"
+            else:
+                info += "\n保存后运行中的任务可能立即生效"
+        else:
+            info = arg+" · "+self.selection()
+            if arg == "立即停止":
+                info += "\n只停自动任务，保留游戏。"
+            if arg == "开始自动对战":
+                info += "\n可能启动客户端，排位可能影响段位。"
+        self.display("confirm","确认操作？ 30 秒内有效\n"+info,arg=arg)
+
+    def execute(self, arg):
+        a = self.app
+        if isinstance(arg,dict):
+            fields = self.fields()
+            before = {k:fields[k].get() for k in arg}
+            saved = False
+            try:
+                for k,v in arg.items():
+                    fields[k].set(v)
+                saved = a._save(remote=True)
+                if saved:
+                    return "配置已保存"
+            finally:
+                if not saved:
+                    for k,v in before.items():
+                        fields[k].set(v)
+            return "配置未保存，请检查电脑端"
+        if arg == "开始自动对战" and not (a.process or a.launch_pending):
+            a._start(remote=True)
+            return a.status.get() if a.launch_pending else "未启动，请检查电脑端配置"
+        if arg == "本局后停止" and a.process:
+            a._stop_after_game()
+            return "已请求局后停止，等待任务退出"
+        if arg == "立即停止" and (a.process or a.launch_pending):
+            a._stop_now()
+            return "停止请求已提交"
+        u = a.updates
+        if not u.busy and not u.armed:
+            if arg == "检查更新":
+                u.check()
+            elif arg == "后台下载" and u.release:
+                u.download()
+            elif arg == "局后更新" and u.staged:
+                u.apply()
+            else:
+                return "当前不可操作"
+            return u.status.get()
+        return "任务状态已改变"
+
+    def display(self, page, note="", new=False, arg=None):
+        if not self.role:
+            return
+        self.page = page
+        self.keys.clear()
+        now = time.monotonic()
+        self.refresh = now + 15
+        a = self.app
+        full = self.role == 2
+        rows = []
+        def button(label, action="view", data="home"):
+            key = secrets.token_hex(8)
+            confirm = action == "execute"
+            self.keys[key] = (action,data,now+(30 if confirm else 3600),self.scope() if confirm else None)
+            return {"text":label,"callback_data":self.bot.epoch+"."+key}
+        def command(label):
+            return button(label,"confirm",label)
+        if page == "home":
+            body = a.status.get()+"\n计划  "+self.selection()
+            if a.process and self.plan and self.plan != self.selection():
+                body += "\n当前任务  "+self.plan
+            if a.process:
+                body += f"\n{self.turn}  {self.ai}\n运行 {int((now-self.started)/60)} 分钟 · {self.problem or '暂无持续异常'}"
+            body += "\n\n"+self.record()+"\n"+self.assets()
+            rows.append([button("刷新"),button("结束跟踪" if self.watch>now else "跟踪 5 分钟","watch")])
+            rows.append([button("战绩","view","stats"),button("事件","view","logs")])
+            if self.bot.config.get("photo"):
+                rows[-1].append(button("游戏截图","photo"))
+            if full:
+                rows.append([button("模式与卡组","view","deck"),button("控制与设置","view","settings")])
+                if a.process or a.launch_pending:
+                    rows.append(([command("本局后停止")] if a.process else [])+[command("立即停止")])
+                else:
+                    rows.append([command("开始自动对战")])
+        elif page == "stats":
+            p = a.statistics_panel
+            body = "历史战绩 · "+p.values["record"].get()+" · "+p.win_rate.get()+"\n"
+            for item in p.table.get_children():
+                values = p.table.item(item,"values")
+                body += f"{values[0]} · {values[1]} · {values[4]}胜 {values[5]}负 {values[7]}\n"
+            rows.append([button("今日战报","view","today")])
+        elif page == "today":
+            body = self.report(datetime.now().strftime("%Y-%m-%d"))
+        elif page == "logs":
+            body = "近期事件（仅摘要）\n"+("\n".join(self.history) or "暂无事件")
+        elif not full:
+            return
+        elif page == "confirm":
+            body = ""
+            rows.append([button("确认","execute",arg),button("取消")])
+        elif page == "deck":
+            from src.deck_catalog import read_decks
+            body = "匹配计划 · "+self.selection()+"\n请核对模式与卡组，重名时使用第一套。"
+            rows.append([button(m,"confirm",{"模式":m}) for m in QUEUE_MODE_LABELS.values()])
+            decks = read_decks(Path(a.game_exe.get()).parent/"Logs") if a.game_exe.get() else []
+            if not decks:
+                body += "\n暂未读取到客户端卡组列表"
+            for i in range(0,min(len(decks),60),2):
+                rows.append([button(d.name[:26],"confirm",{"卡组":d.name}) for d in decks[i:i+2]])
+        elif page == "settings":
+            body = (f"投降阈值 ≤ {a.threshold.get()}%　修改示例 /threshold 8\n"
+                    f"定时 {a.daily_start.get()}–{a.daily_end.get()}　设置并启用 /schedule 00:00 08:00\n"
+                    "点选开关或循环切换选项，确认后保存。\n"+a.updates.status.get())
+            choices = {"推荐来源":["盒子通讯直读","OCR 识别"],"频率":["少量","适中","较多"]}
+            emotes = ["你好","谢谢","打得不错","哇哦","抱歉","威胁"]
+            choices.update({"开局内容":emotes,"结束内容":emotes,"主动内容":emotes,
+                            "回应内容":["跟随对手"]+emotes})
+            controls = []
+            for k,var in self.fields().items():
+                v = var.get()
+                if k in choices:
+                    values = choices[k]
+                    target = values[(values.index(v)+1)%len(values)]
+                elif isinstance(v,bool):
+                    target = not v
+                    v = "开" if v else "关"
+                else:
+                    continue
+                controls.append(button(f"{k} · {v}","confirm",{k:target}))
+            rows.extend(controls[i:i+2] for i in range(0,len(controls),2))
+            rows.append([command("检查更新"),command("后台下载"),command("局后更新")])
+        else:
+            return
+        if page not in ("home","confirm"):
+            rows.append([button("‹ 返回状态")])
+        text = "\n".join(filter(None, (self.bot.config["name"]+" · "+time.strftime("%H:%M:%S"),note,body)))
+        self.send("new" if new else "edit",(text[:3850],rows))
