@@ -66,7 +66,9 @@ def publish(directory):
     if existing and existing['target_commitish']!=sha:raise ValueError('Version already exists for another commit; never overwrite a release.')
     notes='''**Use it at your own risk.** Experimental automation may cause account penalties, incorrect actions, losses or crashes. This project is not affiliated with Blizzard, NetEase or the recommendation provider.
 
-Download the single Windows x64 EXE. Python, project components and OCR models are included. Hearthstone and the box recommendation source must be installed separately. Read README and the support status before use.
+**本地 AI 仅支持标准模式。** 使用标准套牌，先在休闲中测试。安装 .NET 10 Runtime x64 后，在「自动对战 → 决策来源」选择「本地 AI」，保存并重新启动自动任务。无需炉石盒子或独立显卡。狂野排位请使用炉石盒子。
+
+Download the Windows x64 EXE. Hearthstone is required. Choose Hearthstone Box (install separately) or experimental Standard-only local AI (.NET 10 x64 Runtime required). CPU inference, model weights and OCR are included. Read the README before use.
 
 RC10+ supports verified file-level incremental updates: only changed compressed files are downloaded; unchanged runtimes and OCR models are reused locally. Validation failures fall back to the full package. Application waits for the current match to finish. RC8/RC9 need one full in-app upgrade to obtain the incremental updater.
 

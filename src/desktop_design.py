@@ -133,7 +133,7 @@ def build_natural_page(app, notebook, EMOTE_LABELS):
                  state='readonly', width=10).pack(side='right')
     for text in ('查看手牌和场面只在对手回合执行。',
                  '换牌、抉择、发现和选择目标期间，不插入闲置动作。',
-                 '表情使用右侧独立的间隔和每局上限。'):
+                 '频率也影响主动表情。每个对手回合只随机判断一次，主动发送后跳过下个对手回合。'):
         ttk.Label(body,text=text,style='CardMuted.TLabel',wraplength=300).pack(anchor='w',fill='x',pady=(18,0))
     right, note = card(content, '互动表情', padding=16)
     right.grid(row=0, column=1, sticky='new')
@@ -153,13 +153,13 @@ def build_natural_page(app, notebook, EMOTE_LABELS):
     app.natural_reply_emote=tk.StringVar(value=replies[options.natural_reply_emote])
     ttk.Combobox(row,textvariable=app.natural_reply_emote,values=list(replies.values()),state='readonly',width=10).pack(side='right')
     app.natural_emote_limits={}
-    for key,label,low,high in (('natural_emote_max_per_game','每局总上限',1,50),
+    for key,label,low,high in (('natural_emote_max_per_game','每局互动上限',1,50),
                              ('natural_emote_interval_seconds','最短间隔（秒）',5,600),
                              ('natural_reply_delay_seconds','回应延迟（秒）',1,15)):
         row=interaction_row(label);variable=tk.StringVar(value=str(getattr(options,key)))
         app.natural_emote_limits[key]=variable
         ttk.Spinbox(row,from_=low,to=high,textvariable=variable,width=7).pack(side='right')
-    ttk.Label(note,text='主动与回应共用上限和间隔，不含开局/结束表情；仍遵守游戏自身冷却。',style='CardMuted.TLabel',wraplength=230).pack(fill='x',pady=(14,0))
+    ttk.Label(note,text='主动和回应共用上限与最短间隔，开局和结束另计。回应延迟只用于回复对手。',style='CardMuted.TLabel',wraplength=230).pack(fill='x',pady=(14,0))
     def arrange(event=None):
         wide=content.winfo_width()>=left.winfo_reqwidth()+right.winfo_reqwidth()+16
         content.columnconfigure(1,weight=2 if wide else 0)
@@ -288,16 +288,42 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     auto.columnconfigure(0, weight=0, minsize=310); auto.columnconfigure(1, weight=1); auto.rowconfigure(0, weight=1)
     left, settings = card(auto, '对战偏好', '保存后自动读取行为设置。', padding=18)
     left.grid(row=0, column=0, sticky='nsew', padx=(0,16))
-    ttk.Label(settings, text='推荐数据源', style='CardMuted.TLabel').pack(anchor='w', pady=(0,6))
-    app.source_combo = ttk.Combobox(settings, textvariable=app.recommendation_source, state='readonly',
-                                  values=list(RECOMMENDATION_SOURCES), width=23)
-    app.source_combo.pack(fill='x')
-    ttk.Label(settings, text='切换数据源在下次启动时生效。', style='CardMuted.TLabel').pack(anchor='w', pady=(7,20))
-    ttk.Checkbutton(settings, text='低胜率时自动投降', variable=app.concede_enabled).pack(anchor='w')
-    threshold = ttk.Frame(settings, style='Card.TFrame'); threshold.pack(fill='x', pady=(3,17))
-    ttk.Label(threshold, text='AI 胜率 ≤', style='CardMuted.TLabel').pack(side='left')
-    ttk.Spinbox(threshold, from_=0, to=100, width=5, textvariable=app.threshold).pack(side='left', padx=(12,6))
-    ttk.Label(threshold, text='%', style='CardMuted.TLabel').pack(side='left')
+    ttk.Label(settings,text="决策来源",style="CardMuted.TLabel").pack(anchor="w",pady=(0,5))
+    app.decision_source=tk.StringVar()
+    app.source_combo=ttk.Combobox(settings,textvariable=app.decision_source,
+                                  state="readonly",values=("炉石盒子","本地 AI"),width=23)
+    app.source_combo.pack(fill="x")
+    hint=ttk.Label(settings,style="CardMuted.TLabel",wraplength=248)
+    hint.pack(anchor="w",pady=(5,8))
+    box_options=ttk.Frame(settings,style="Card.TFrame")
+    app.box_mode=tk.StringVar(value="OCR 识别" if app.saved_box_mode=="ocr" else "盒子通讯直读")
+    app.box_mode_combo=ttk.Combobox(box_options,textvariable=app.box_mode,state="readonly",
+                 values=("盒子通讯直读","OCR 识别"))
+    app.box_mode_combo.pack(fill="x")
+    ttk.Checkbutton(settings,text="低胜率时自动投降",variable=app.concede_enabled).pack(anchor="w",pady=(10,0))
+    threshold=ttk.Frame(settings,style="Card.TFrame")
+    threshold.pack(fill="x",pady=(3,12))
+    ttk.Label(threshold,text="AI 胜率 ≤",style="CardMuted.TLabel").pack(side="left")
+    ttk.Spinbox(threshold,from_=0,to=100,width=5,textvariable=app.threshold).pack(side="left",padx=(12,6))
+    ttk.Label(threshold,text="%",style="CardMuted.TLabel").pack(side="left")
+    def sync_source(*_):
+        current=app.recommendation_source.get()
+        local=current=="本地 AI"
+        app.decision_source.set("本地 AI" if local else "炉石盒子")
+        if local:
+            box_options.pack_forget()
+            hint.configure(text="本地 AI 仅支持标准模式，无需盒子。低胜率投降使用模型估算的我方胜率。下次启动生效。")
+        else:
+            app.box_mode.set(current)
+            box_options.pack(fill="x",after=hint)
+            hint.configure(text="请启动炉石盒子并开启推荐。下次启动生效。")
+    def select_source(*_):
+        app.recommendation_source.set("本地 AI" if app.decision_source.get()=="本地 AI"
+                                      else app.box_mode.get())
+    app.source_combo.bind("<<ComboboxSelected>>",select_source)
+    app.box_mode_combo.bind("<<ComboboxSelected>>",select_source)
+    app.recommendation_source.trace_add("write",sync_source)
+    sync_source()
     for label, enabled, value in (('开局表情', app.start_enabled, app.start_emote),
                                    ('结束表情', app.end_enabled, app.end_emote)):
         row = ttk.Frame(settings, style='Card.TFrame'); row.pack(fill='x', pady=7)

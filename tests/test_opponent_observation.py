@@ -14,4 +14,6 @@ class OpponentObservationTests(unittest.TestCase):
  def test_fsm_opponent_path_reaches_observer_even_without_action_execution(self):
   tree=ast.parse((Path(__file__).parents[1]/'FSM_action.py').read_text(encoding='utf8'));fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='run_automatic_battle_step')
   state=NS(is_my_turn=False,is_end=False);flow=Mock();ns=dict(telegram_enabled=True,_telegram_state=Mock(),click=NS(message_input=None),get_screen=NS(get_bound_client=lambda:None),refresh_snapshot=lambda:state,_tick_match_features=Mock(),_tick_natural_behavior=Mock(),concede_attempted_at=None,recommendation_flow=flow,_report_automation_diagnostic=Mock())
+  ns.update(os=NS(environ={'HS_RECOMMENDATION_SOURCE':'hearthmagician'}),recommendation_capture=Mock())
   exec(compile(ast.Module(body=[fn],type_ignores=[]),'FSM_action.py','exec'),ns);ns['run_automatic_battle_step']();ns['_telegram_state'].assert_called_once_with(state);flow.observe_opponent_turn.assert_called_once_with(state);flow.run_player_turn_step.assert_not_called()
+  ns['recommendation_capture'].observe_frame.assert_called_once_with(state)

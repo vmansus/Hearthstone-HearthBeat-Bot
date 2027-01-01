@@ -7,7 +7,7 @@ import secrets
 import time
 
 from src.daily_schedule import DailyWindow
-from src.telegram_transport import trace
+from src.telegram_transport import command_menu, trace
 from src.queue_mode import QUEUE_MODE_LABELS
 
 
@@ -156,15 +156,27 @@ class Controller:
             self.notice("alert", "⚠ " + self.problem + "，请检查游戏")
             self.sent = True
         p = self.app.statistics_panel
+        changes = []
         for key, var in (("狂野",p.values["wild"]), ("标准",p.values["standard"]),
                          ("通行证",p.account_values["pass_level"]), ("新版",self.app.updates.status)):
             value = var.get()
+            if key in ("狂野", "标准"):
+                # Stars and legend position are live details, not tier changes.
+                tier = value.partition(" · ")[0].partition(" #")[0].strip()
+                if not tier or "尚未" in tier or tier == "—":
+                    continue
+                if self.last.get(key, tier) != tier:
+                    changes.append(key + " · " + value)
+                self.last[key] = tier
+                continue
             if key == "新版":
                 if value.startswith("有更新可用") and self.last.get(key) != value:
                     self.notice("update", value)
             elif value and "尚未" not in value and self.last.get(key, value) != value:
                 self.notice("level" if key=="通行证" else "rank", key+" · "+value)
             self.last[key] = value
+        if changes:
+            self.notice("rank", "\n".join(changes))
         hour = datetime.now().strftime("%Y-%m-%d %H")
         if hour != self.period:
             if hour[:10] != self.period[:10] and self.bot.config.get("daily"):
@@ -226,6 +238,22 @@ class Controller:
             return
         if kind == "menu":
             return self.display("home", new=True)
+        if kind == "command":
+            if value not in command_menu(self.bot.config):
+                return
+            if value in ("watch","unwatch"):
+                self.watch = time.monotonic()+300 if value=="watch" else 0
+                return self.display("home", new=True)
+            if value == "photo":
+                return self.request_photo(new=True)
+            if value in ("run","stop_after","stop"):
+                busy = self.app.process or self.app.launch_pending
+                if ((value=="run" and busy) or (value=="stop_after" and not self.app.process)
+                        or (value=="stop" and not busy)):
+                    return self.display("home","当前任务状态不适用此指令",new=True)
+                return self.confirm({"run":"开始自动对战","stop_after":"本局后停止",
+                                     "stop":"立即停止"}[value], new=True)
+            return self.display("home" if value in ("menu","start","status") else value, new=True)
         if kind == "input" and self.role == 2:
             cmd, *args = value.split()
             if cmd == "/threshold" and int(args[0]) <= 100:
@@ -259,12 +287,7 @@ class Controller:
             self.watch = time.monotonic()+300 if arg == "start" else 0
             return self.display("home")
         if action == "photo" and self.bot.config.get("photo"):
-            if self.app.process and self.app.bound_client:
-                if self.bot.photo_busy.locked():
-                    return self.display("home","已有截图正在处理，请稍候")
-                self.send("photo", self.app.bound_client)
-                return self.display("home","已请求绑定窗口截图")
-            return self.display("home","暂无绑定窗口")
+            return self.request_photo()
         if self.role != 2:
             return
         if action == "confirm":
@@ -273,7 +296,15 @@ class Controller:
             self.keys.clear()
             return self.display("home",self.execute(arg))
 
-    def confirm(self, arg):
+    def request_photo(self, new=False):
+        if self.app.process and self.app.bound_client:
+            if self.bot.photo_busy.locked():
+                return self.display("home","已有截图正在处理，请稍候",new=new)
+            self.send("photo", self.app.bound_client)
+            return self.display("home","已请求绑定窗口截图",new=new)
+        return self.display("home","暂无绑定窗口",new=new)
+
+    def confirm(self, arg, new=False):
         if isinstance(arg,dict):
             info = self.selection()+"\n"+"\n".join(f"{k}　{self.fields()[k].get()} → {v}" for k,v in arg.items())
             if "定时" in arg:
@@ -290,7 +321,7 @@ class Controller:
                 info += "\n只停自动任务，保留游戏。"
             if arg == "开始自动对战":
                 info += "\n可能启动客户端，排位可能影响段位。"
-        self.display("confirm","确认操作？ 30 秒内有效\n"+info,arg=arg)
+        self.display("confirm","确认操作？ 30 秒内有效\n"+info,new=new,arg=arg)
 
     def execute(self, arg):
         a = self.app
@@ -389,8 +420,24 @@ class Controller:
             body = self.report(datetime.now().strftime("%Y-%m-%d"))
         elif page == "logs":
             body = "近期事件（仅摘要）\n"+("\n".join(self.history) or "暂无事件")
+        elif page == "help":
+            body = "\n".join(f"/{name}  {label}" for name,label in command_menu(self.bot.config).items())
         elif not full:
             return
+        elif page == "threshold":
+            body = f"当前阈值 {a.threshold.get()}% · 自定义可发送 /threshold 8"
+            for group in ((0,5,8),(10,15,20)):
+                rows.append([button(f"{n}%","confirm",{"投降阈值":str(n)}) for n in group])
+        elif page == "schedule":
+            body = "选择定时时段并启用 · 按电脑时间执行\n自定义可发送 /schedule 00:00 08:00"
+            for start,end in (("00:00","08:00"),("08:00","18:00"),("18:00","00:00"),("00:00","00:00")):
+                rows.append([button("全天" if start==end else start+"–"+end,"confirm",
+                                    {"开始时间":start,"结束时间":end,"定时":True})])
+        elif page == "emotes":
+            body = "每局上限 / 间隔秒数 / 回应延迟秒数\n自定义可发送 /emotes 5 30 3"
+            for cap,gap,delay in (("2","90","5"),("5","60","4"),("8","30","3")):
+                rows.append([button(f"{cap} 次 · 间隔 {gap} 秒 · 延迟 {delay} 秒","confirm",
+                                    {"每局上限":cap,"表情间隔":gap,"回应延迟":delay})])
         elif page == "confirm":
             body = ""
             rows.append([button("确认","execute",arg),button("取消")])
@@ -408,7 +455,7 @@ class Controller:
                     f"定时 {a.daily_start.get()}–{a.daily_end.get()}　设置并启用 /schedule 00:00 08:00\n"
                     "每局上限、间隔秒数、回应延迟 /emotes 5 30 3\n"
                     "点选开关或循环切换选项，确认后保存。\n"+a.updates.status.get())
-            choices = {"推荐来源":["盒子通讯直读","OCR 识别"],"频率":["少量","适中","较多"]}
+            choices = {"推荐来源":["盒子通讯直读","OCR 识别","本地 AI"],"频率":["少量","适中","较多"]}
             emotes = ["你好","谢谢","打得不错","哇哦","抱歉","威胁"]
             choices.update({"开局内容":emotes,"结束内容":emotes,"主动内容":emotes,
                             "回应内容":["跟随对手"]+emotes})

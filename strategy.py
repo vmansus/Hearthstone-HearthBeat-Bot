@@ -16,8 +16,34 @@ class StrategyState:
         self.my_used_mana = int(log_state.my_entity.query_tag("RESOURCES_USED"))
         self.my_temp_mana = int(log_state.my_entity.query_tag("TEMP_RESOURCES"))
 
+        # Use player counters only. Card keyword tags are not progress.
+        self.player_progress = {}
+        opponent = log_state.entity_dict.get(getattr(log_state, "oppo_entity_id", None))
+        for side, actor in (("my", log_state.my_entity), ("oppo", opponent)):
+            tags = getattr(actor, "tag_dict", {})
+            if isinstance(tags, dict):
+                self.player_progress[side] = {
+                    key: int(tags[key]) for key in (
+                        "HERALD_COLOSSAL_AMOUNT", "HERALD_COLOSSAL_CLASS", "IMBUE",
+                        "CORPSES_SPENT_THIS_GAME", "NUM_SPELLS_PLAYED_THIS_GAME",
+                    ) if str(tags.get(key, "")).isdecimal()
+                }
+
         self.oppo_minions = []
         self.oppo_graveyard = []
+        def observed_tag(entity, tag, fallback):
+            raw = getattr(log_state.entity_dict.get(entity), "tag_dict", {}).get(tag)
+            return int(raw) if str(raw).isdecimal() else fallback
+
+        self.public_moves = [
+            {"seq": seq, "turn": turn, "mine": actor == log_state.my_player_id,
+             "type": kind, "source": src, "target": target,
+             "position": log_state.move_positions.get(seq, observed_tag(src, "ZONE_POSITION", 0)),
+             "cost": observed_tag(src, "TAG_LAST_KNOWN_COST_IN_HAND", -1),
+             "card": getattr(log_state.entity_dict.get(src), "card_id", "") or ""}
+            for seq, turn, actor, kind, src, target in getattr(log_state, "public_moves", ())
+            if turn >= self.game_num_turns_in_play - 2
+        ]
         self.my_minions = []
         self.my_locations = []
         self.oppo_locations = []
@@ -36,6 +62,7 @@ class StrategyState:
         self.general_choice_id=log_state.general_choice_id
         self.general_choice_cards={index:dict(card) for index,card in
             getattr(log_state,'general_choice_cards',{}).items()}
+        self.choice_gifts={}
         for card in self.general_choice_cards.values():
             entity=log_state.entity_dict.get(card.get('entity_id'))
             if not card.get('card_id') and entity is not None:
@@ -47,6 +74,13 @@ class StrategyState:
             for entity_id,entity in log_state.entity_dict.items()}
 
         for entity_id, entity in log_state.entity_dict.items():
+            gift_id=getattr(entity,'tag_dict',{}).get('DARK_GIFT_ENTITY')
+            if gift_id:
+                gift=log_state.entity_dict.get(str(gift_id))
+                if gift is None and str(gift_id).isdigit():
+                    gift=log_state.entity_dict.get(int(gift_id))
+                if getattr(gift,'card_id',None):
+                    self.choice_gifts[str(entity_id)]=gift.card_id
             if not hasattr(entity, "generate_strategy_entity"):
                 continue
             if entity.query_tag("ZONE") == "HAND":

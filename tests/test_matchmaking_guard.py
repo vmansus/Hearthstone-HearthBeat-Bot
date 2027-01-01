@@ -14,7 +14,7 @@ class MatchmakingGuardTests(unittest.TestCase):
         tree=ast.parse(source.read_text(encoding='utf8'))
         function=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='ChoosingHeroAction')
         self.click=Mock()
-        self.ns=dict(quitting_flag=False,stop_after_current_game=False,choose_hero_count=0,
+        self.ns=dict(os=SimpleNamespace(environ={}),quitting_flag=False,stop_after_current_game=False,choose_hero_count=0,
             desired_deck_name='Test',pending_deck=None,_panel_signal=Mock(),time=Mock(),sys=Mock(),print_out=Mock(),
             FSM_CHOOSING_HERO=5,FSM_ERROR=-1,FSM_MATCHING=6,FSM_CHOOSING_CARD=7,FSM_MAIN_MENU=1,FSM_QUITTING_BATTLE=9,
             _report_automation_diagnostic=Mock(),click=self.click,
@@ -46,6 +46,20 @@ class MatchmakingGuardTests(unittest.TestCase):
              patch('src.special_validation_plan.select_validation_deck',return_value='Test'), \
              patch('src.deck_selection.select_bound_deck',return_value=SimpleNamespace(name='Test',deck_id='1')):
             self.assertEqual(self.ns['ChoosingHeroAction'](),5)
+        self.click.run_hearthstone_action.assert_not_called()
+
+    def test_local_ai_rechecks_mode_before_queue(self):
+        self.ns['os'].environ['HS_RECOMMENDATION_SOURCE']='hearthmagician'
+        with (
+            patch('src.special_validation_plan.ensure_validation_queue',return_value=True),
+            patch('src.special_validation_plan.select_validation_deck',return_value='Test'),
+            patch('src.deck_selection.select_bound_deck',return_value=SimpleNamespace(name='Test',deck_id='1')),
+            patch('src.queue_mode.configured_queue_mode',return_value='wild_ranked'),
+            patch('src.deck_selection.match_bound_queue') as queue,
+        ):
+            with self.assertRaisesRegex(RuntimeError,'仅支持标准模式'):
+                self.ns['ChoosingHeroAction']()
+            queue.assert_not_called()
         self.click.run_hearthstone_action.assert_not_called()
 
     def test_confirmed_deck_and_casual_can_queue(self):

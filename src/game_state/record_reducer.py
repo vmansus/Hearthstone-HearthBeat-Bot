@@ -1,4 +1,6 @@
 """Apply protocol records through a small, explicit state transition boundary."""
+import re
+from src.game_state.entity_reference import entity_identity
 from constants import constants as k
 from src.game_state.power_records import RESET_GAME, FULL_UPDATE
 
@@ -20,6 +22,8 @@ def apply_record(state, record, factories, local_name):
     event, data = record.line_type, record.info_dict
     if event == RESET_GAME:
         state.begin_timeline_reset()
+        state.public_moves = []
+        state.move_positions = {}
     elif event == FULL_UPDATE:
         state.update_full_entity(data['entity'], data['card'])
     elif event == k.LOG_LINE_TAG and state._full_update_entity is not None:
@@ -31,6 +35,19 @@ def apply_record(state, record, factories, local_name):
             state._resetting = state._reset_depth != 0
         if event == k.LOG_LINE_CREATE_GAME:
             state.flush()
+        elif event == k.LOG_LINE_BLOCK_START and data["type"] in ("ATTACK", "PLAY"):
+            source = entity_identity(data["card"])
+            actor = re.search(r"\bplayer=(\d+)", data["card"])
+            if actor and source and source.isdecimal() and state.game_entity_id in state.entity_dict:
+                if not hasattr(state, "public_moves"):
+                    state.public_moves = []
+                    state.move_positions = {}
+                state.public_moves.append((state.revision, state.game_num_turns_in_play,
+                                           actor[1], data["type"], source, data.get("target", "")))
+                if len(state.public_moves) > 128:
+                    for old in state.public_moves[:-128]:
+                        state.move_positions.pop(old[0], None)
+                    del state.public_moves[:-128]
         elif event == k.LOG_LINE_GENERAL_CHOICE_START:
             state.clear_general_choice()
             state.general_choice_id = data['choice_id']
@@ -85,6 +102,14 @@ def apply_record(state, record, factories, local_name):
             entity = state.entity_dict.get(identity)
             if entity is None:
                 return False
+            if data['tag'] in ('ZONE_POSITION', 'ZONE') and getattr(state, 'public_moves', ()):
+                if entity.query_tag('ZONE') == 'PLAY':
+                    position = entity.query_tag('ZONE_POSITION')
+                    if str(position).isdecimal() and int(position) > 0:
+                        for seq, _, _, kind, src, _ in reversed(state.public_moves):
+                            if kind == 'PLAY' and src == identity:
+                                state.move_positions.setdefault(seq, int(position))
+                                break
             entity.set_tag(data['tag'], data['value'])
         elif event == k.LOG_LINE_TAG:
             entity = state.entity_dict.get(state.current_update_id)

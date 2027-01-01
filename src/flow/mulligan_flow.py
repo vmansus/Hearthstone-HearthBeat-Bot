@@ -37,6 +37,10 @@ class MulliganFlow:
         self.selection_attempts = {}
         self.confirm_attempts = 0
         self.awaiting_receipt = False
+        self.last_confirm_at = None
+
+    def receipt_in_transit(self):
+        return self.last_confirm_at is not None and time.monotonic()-self.last_confirm_at < 3.0
 
     def _marks(self, state, count):
         read = getattr(self.executor, 'mulligan_status', None)
@@ -167,6 +171,7 @@ class MulliganFlow:
                     self.confirm_attempts+=1
                     input_started=True
                     self.executor.commit_choose_card()
+                    self.last_confirm_at=time.monotonic()
                     for _ in range(4):
                         self.sleep(0.15)
                         observed = self.state_supplier()

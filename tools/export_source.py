@@ -4,7 +4,8 @@ import argparse
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
-ROOT_FILES={'desktop_app.py','main.py','FSM_action.py','click.py','get_screen.py',
+ROOT_FILES={'local_lab.py','tests/decision_sample.fixture','tools/NativeDecision.cs',
+    'tools/stage_native_engine.py','tools/prepare_local_ai.py','tools/provision_ai.py','desktop_app.py','main.py','FSM_action.py','click.py','get_screen.py',
     'log_op.py','log_state.py','power_log.py','print_info.py','json_op.py',
     'strategy.py','strategy_entity.py','manual_controller.py','web_ui.py',
     'requirements.txt','requirements-dev.txt','requirements-lock.txt','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
@@ -46,6 +47,13 @@ def main():
         for path in source_files():
             if not path.is_file():raise FileNotFoundError('Required source file missing: '+str(path))
             archive.write(path,'HearthBeat-Bot/'+path.relative_to(ROOT).as_posix())
+        if __import__('os').environ.get('GITHUB_ACTIONS') == 'true':
+            import subprocess
+            from prepare_local_ai import REV
+            # Only export tracked upstream sources from the pinned commit.
+            archive.writestr('upstream/HearthMagician-'+REV+'.zip', subprocess.check_output([
+                'git','archive','--format=zip',REV
+            ], cwd=ROOT/'.local-lab/HearthMagician'), compress_type=zipfile.ZIP_STORED)
     print(args.output.resolve())
 
 

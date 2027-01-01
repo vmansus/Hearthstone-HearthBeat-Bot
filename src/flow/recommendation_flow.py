@@ -77,6 +77,7 @@ class RecommendationFlow:
         self._clear_waiting()
 
     def run_player_turn_step(self):
+        state=None
         try:
             state, revision = self.state_supplier()
             timeline=(getattr(state,'game_generation',None),getattr(state,'timeline_generation',0))
@@ -84,6 +85,8 @@ class RecommendationFlow:
                 self.pending_result=None;self.pending_suboption=None;self.pending_attack=None
                 self._clear_waiting();self.consumed=ConsumedActionStore()
             self._timeline_key=timeline
+            if self.clock()<getattr(self,'_retry_source_at',0) and state.is_my_turn:
+                return FlowStepResult(FlowStepStatus.OBSERVE,'client_animation_pending')
             if self.pending_attack is not None:
                 if self.stopped():return FlowStepResult(FlowStepStatus.OBSERVE,'stopped')
                 return self._advance_attack(state,revision)
@@ -93,7 +96,10 @@ class RecommendationFlow:
                 if special.pending is not None:
                     if getattr(special.pending,'structured',False) is True:
                         current=None
-                        if state.is_my_turn:
+                        p=special.pending
+                        planned=(getattr(self.capture,'uses_planned_choices',False) is True
+                                 and (p.selection_step<len(p.selections) or p.target_step<len(p.targets)))
+                        if state.is_my_turn and not planned:
                             try:current=self.capture.capture()
                             except Exception as exc:
                                 if type(exc).__name__!='BoxDataUnavailable':raise
@@ -293,6 +299,15 @@ class RecommendationFlow:
                                    self.clock())
             return FlowStepResult(FlowStepStatus.OBSERVE, "waiting_result")
         except Exception as exc:
+            if (state is not None and getattr(exc,'input_sent',None) is False and '未命中目标实体' in str(exc)
+                    and getattr(self.capture,'uses_planned_choices',False) is True):
+                identity=(self._timeline_key, state.game_num_turns_in_play, str(exc))
+                if getattr(self,'_miss_identity',None)!=identity:
+                    self._miss_identity=identity
+                    self._miss_since=self.clock()
+                if self.clock()-self._miss_since<1.2:
+                    self._retry_source_at=self.clock()+0.32
+                    return FlowStepResult(FlowStepStatus.OBSERVE,'client_animation_pending')
             if type(exc).__name__=='BoxDataUnavailable' and str(exc) in ('component_transport_disconnected','component_transport_blocked'):
                 return FlowStepResult(FlowStepStatus.OBSERVE,str(exc))
             if (type(exc).__name__ == 'BoxDataUnavailable'

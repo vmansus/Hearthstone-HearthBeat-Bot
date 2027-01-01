@@ -6,7 +6,30 @@
 
 对照基线：`1d970b99a9fb1dbd1055cc1c73628658ac9165dd`。
 
-本项目仍包含其实体模型、策略、自动化协调及兼容输入相关代码和修改。协议记录解析、事件状态归约与卡牌名称索引已改为新的模块实现，仍通过兼容接口接入。上游 MIT 许可文本保留在根目录 `LICENSE`。上游文件中的版权行原文为 `Copyright <YEAR> <COPYRIGHT HOLDER>`；本项目未替作者补造版权人或年份。
+本项目仍包含其实体模型、策略、自动化协调及兼容输入相关代码和修改。协议记录解析、事件状态归约与卡牌名称索引已改为新的模块实现，仍通过兼容接口接入。以下为该版本的完整 MIT 许可，保留上游原有的版权占位行。
+
+```text
+Copyright <YEAR> <COPYRIGHT HOLDER>
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ## Hearthstone-Script 原生输入依赖
 
@@ -31,3 +54,9 @@
 ## 项目标志
 
 `assets/hearthbeat.svg` 及由其几何数据生成的 PNG/ICO 为本项目原创炉火/心跳图形，随项目 MIT 许可发布。它们不是炉石传说官方标志。
+
+## Local AI (v0.5.0)
+
+The optional simulator process uses [HearthMagician](https://github.com/RitianLuo/HearthMagician/tree/f3bb11d8887804ed30da43cd916811cb3b21f1dc), derived from HearthPilot, and FasterStone. The simulator and linked adapter are distributed under GNU AGPL v3. See the packaged HearthMagician-LICENSE, NOTICE, fasterstone-NOTICE and fasterstone-LICENSES. The desktop communicates with this separate process over standard input/output.
+
+The v0.5.0 changes add a public-state adapter, local inference protocol, action validation and end-turn reconsideration. Corresponding source and build steps are in the release source archive, including tools/NativeDecision.cs, tools/stage_native_engine.py and tools/provision_ai.py. The [ema1301 checkpoint](https://github.com/RitianLuo/HearthMagician/releases/tag/ladder-37.2.2) is verified separately. Python, PyTorch, NumPy and their dependencies retain their own licenses in the local_ai directory.

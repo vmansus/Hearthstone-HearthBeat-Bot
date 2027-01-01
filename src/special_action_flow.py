@@ -60,16 +60,24 @@ def normalize_rewind_choice(ui):
 
 def normalize_target_choice(ui):
     choice=ui.get('choice') or {}
-    if (choice.get('shown') or not ui.get('pending_choice_target')
+    if (not ui.get('pending_choice_target') or choice.get('suboption')
             or not isinstance(choice.get('id'),int) or choice['id']<=0):return ui
-    eligible={str(x) for x in choice.get('entity_ids',[])}
+    eligible={str(x) for x in choice.get('entity_ids') or []}
     cards=[]
     for side,pool in (('friendly',list(ui.get('board',[]))+list(ui.get('hand',[]))+[ui.get('hero')]),
                       ('enemy',list(ui.get('enemy_board',[]))+[ui.get('enemy_hero')])):
         for card in pool:
-            if card and (card.get('target_legal') is True or card.get('entity_id') in eligible):
-                cards.append(dict(card,owner_side=side))
-    if not cards:return ui
+            if not card or card.get('entity_id') is None:continue
+            entity=str(card['entity_id'])
+            legal=card.get('target_legal')
+            if legal is False or (eligible and entity not in eligible):continue
+            if legal is not True and entity not in eligible:continue
+            # Board targets do not have the popup's IsChoiceCardReady flag.
+            # Use the live targeting list and actor instead, never stale skill cards.
+            cards.append(dict(card,owner_side=side,choice_ready=card.get('active') is True))
+    if not cards:
+        result=dict(ui);result['choice']=dict(choice,shown=False,cards=[])
+        return result
     result=dict(ui);result['choice']=dict(choice,shown=True,display='Target',suboption=False,cards=cards)
     return result
 
@@ -249,10 +257,15 @@ class SpecialActionFlow:
         if kind=='assemble':
             assembly=ui.get('assemble') or {}
             if not assembly.get('shown'):return 'waiting_result'
+            if payload.get('choiceId',-1)>=0 and payload['choiceId']!=assembly.get('id'):
+                return 'waiting_box_option'
+            if assembly.get('closing') or assembly.get('submitted'):return 'waiting_result'
             reference=action.get('target') or {};index=reference.get('ZONE_POSITION',reference.get('position'))
             if not isinstance(index,int) or not 1<=index<=4:raise SpecialActionUnavailable('assemble_choice_position_missing')
             choices=[c for c in assembly.get('options',[]) if c.get('index')==index and c.get('card_id')==reference.get('cardId')]
-            if len(choices)!=1:raise SpecialActionUnavailable('assemble_choice_identity_mismatch')
+            if len(choices)!=1 or (reference.get('entityId') is not None and
+                    str(reference['entityId'])!=str(choices[0].get('entity_id'))):
+                raise SpecialActionUnavailable('assemble_choice_identity_mismatch')
             p.choice=('assemble',assembly.get('id'),(assembly.get('target') or {}).get('entity_id'))
             p.source=assembly.get('target');p.desired=choices[0]['entity_id'];p.clicked_id=index
             self.pending=p;p.phase='assemble_select';return self.advance(state)
@@ -523,6 +536,7 @@ class SpecialActionFlow:
             self.record('cancelled',p,reason='assemble_context_changed');self.pending=None
             return 'waiting_recommendation_update'
         if (assembly.get('target') or {}).get('entity_id')!=p.choice[2]:raise SpecialActionUnavailable('assemble_target_changed')
+        if assembly.get('submitted') or assembly.get('closing'):return 'waiting_result'
         if p.phase=='assemble_select':
             if assembly.get('selected_id')==p.desired:p.phase='assemble_select_pending'
             else:

@@ -142,34 +142,37 @@ def initialize_recommendation_automation():
     """Rebuild per-game flows while reusing expensive OCR components."""
     global auto_mulligan_flow, recommendation_flow
     global recommendation_config, recommendation_capture
-    global recommendation_parser, recommendation_reader
+    global recommendation_parser, recommendation_reader, mulligan_reader
     global recommendation_validator
     global winrate_capture, winrate_monitor, winrate_executor
 
+    local_model = os.environ.get("HS_RECOMMENDATION_SOURCE") == "hearthmagician"
+    if local_model and click.message_input is None:
+        raise RuntimeError("local policy requires isolated input")
     if recommendation_config is None:
         recommendation_config = RecommendationConfig()
-        recommendation_capture = (BoxWindowCapture() if click.message_input is not None
-                                  else DesktopCapture())
+        from src.decision_sources import create_source
+        from src.window_geometry import read_window_geometry
+        from src.card_catalog import data_root
         recommendation_parser = RecommendationParser()
         backend = PaddleOcrAdapter()
-        recommendation_reader = StableRecommendationReader(
-            (replace(recommendation_config, stable_frames=1)
-             if click.message_input is not None else recommendation_config),
-            backend,
-            text_normalizer=recommendation_parser.normalize_action_text,
-            required_headers=("打法参考A", "打法参考Ａ"))
-        if os.environ.get('HS_RECOMMENDATION_SOURCE') == 'component':
-            from src.box_component_data import BoxComponentCapture, BoxComponentReader
-            from src.window_geometry import read_window_geometry
-            recommendation_capture = BoxComponentCapture(
-                os.environ['HS_BOX_COMPONENT_PACKET'],
-                int(os.environ['HS_BOX_GAME_PID']), _active_log_root(),
-                lambda: read_window_geometry(get_screen.get_HS_hwnd()))
-            recommendation_reader = BoxComponentReader(backend)
-            info_print('推荐数据源：盒子组件 JSON 直读（推荐动作不使用 OCR）。')
+        provider = create_source(os.environ.get("HS_RECOMMENDATION_SOURCE","ocr"),
+            backend=backend,config=recommendation_config,parser=recommendation_parser,
+            isolated=click.message_input is not None,read_ui=click.configure_client_ui,
+            read_window=lambda:read_window_geometry(get_screen.get_HS_hwnd()),
+            state=_automation_state,logs=_active_log_root(),root=data_root())
+        recommendation_capture, recommendation_reader = provider.capture, provider.reader
+        mulligan_reader = provider.mulligan
+        if local_model:
+            recommendation_capture.lookup=lambda eid:getattr(log_state.entity_dict.get(eid),"card_id",None)
+            recommendation_capture.policy.rate_enabled = lambda: _current_match_options().auto_concede_enabled
+            recommendation_capture.rate_consumer = _on_local_rate
+            info_print("决策来源：本地 AI · ema1301，低胜率投降使用本地模型估值。")
+        elif os.environ.get("HS_RECOMMENDATION_SOURCE")=="component":
+            info_print("推荐数据源：盒子组件 JSON 直读（推荐动作不使用 OCR）。")
         recommendation_validator = RecommendationValidator(
             recommendation_config)
-        if click.message_input is not None:
+        if click.message_input is not None and not local_model:
             if os.environ.get('HS_RECOMMENDATION_SOURCE')=='component':
                 from src.component_winrate import ComponentWinrateMonitor
                 winrate_capture=None
@@ -181,13 +184,7 @@ def initialize_recommendation_automation():
             winrate_executor = ThreadPoolExecutor(max_workers=1,
                                                    thread_name_prefix="box-winrate")
 
-    mulligan_reader = StableRecommendationReader(
-        replace(recommendation_config, stable_frames=1),
-        recommendation_reader.backend,
-        text_normalizer=recommendation_parser.normalize_action_text,
-        required_headers=("打法参考A", "打法参考Ａ"))
-    if os.environ.get('HS_RECOMMENDATION_SOURCE') == 'component':
-        mulligan_reader = recommendation_reader
+
 
     def read_mulligan_action():
         evidence = mulligan_reader.read(
@@ -218,7 +215,7 @@ def initialize_recommendation_automation():
                                     get_screen.client_animation_ready)
             if click.message_input is not None else None,
     )
-    if click.message_input is not None and os.environ.get('HS_RECOMMENDATION_SOURCE')=='component':
+    if click.message_input is not None and (local_model or os.environ.get('HS_RECOMMENDATION_SOURCE')=='component'):
         reader=click.configure_client_ui()
         if reader is not None:
             from src.special_action_flow import SpecialActionFlow
@@ -570,7 +567,31 @@ def ChoosingHeroAction():
         return FSM_CHOOSING_HERO
     if pending_deck is not None:
         return FSM_CHOOSING_HERO
-    click.run_hearthstone_action(click.match_opponent)
+    if os.environ.get("HS_RECOMMENDATION_SOURCE") == "hearthmagician":
+        from src.queue_mode import configured_queue_mode
+        from src.deck_selection import match_bound_queue, DeckSelectionPending
+        mode = configured_queue_mode()
+        if mode not in ("standard_ranked", "casual"):
+            raise RuntimeError("本地 AI 仅支持标准模式，未发起匹配。")
+        if (os.environ.get("HS_LOCAL_SINGLE")=="1" and mode != "casual") or not desired_deck_name:
+            raise RuntimeError("local experiment is casual only")
+        try:
+            recommendation_capture.policy.bind_deck(selection.name, selection.deck_id)
+        except ValueError as exc:
+            raise RuntimeError("原生引擎无法读取当前套牌，未发起匹配。"+str(exc)) from exc
+        if os.environ.get("HS_LOCAL_SINGLE")=="1" and getattr(recommendation_capture, "queued", False):
+            raise SystemExit(0)
+        try:
+            if not match_bound_queue():
+                raise RuntimeError("unconfirmed casual queue")
+        except DeckSelectionPending as exc:
+            print("等待匹配模式确认",exc,flush=True)
+            time.sleep(.5)
+            return FSM_CHOOSING_HERO
+        recommendation_capture.queued=True
+        print("已确认匹配模式",configured_queue_mode(),flush=True)
+    else:
+        click.run_hearthstone_action(click.match_opponent)
     time.sleep(1)
     return FSM_MATCHING
 
@@ -669,13 +690,20 @@ def ChoosingCardAction():
         if result.status == MulliganStatus.CONFIRMED:
             mulligan_submitted = True
             _panel_signal("@event:mulligan_done")
-            info_print(f"盒子换牌动作已提交：{result.selected_zero_based_slots}")
+            origin = "本地模型" if os.environ.get("HS_RECOMMENDATION_SOURCE")=="hearthmagician" else "盒子"
+            info_print(f"{origin}换牌动作已提交：{result.selected_zero_based_slots}")
             return wait_until_battle_starts()
         if result.status == MulliganStatus.PENDING:
             from src.client_session_tools import input_block_message
+            if (result.diagnostics=='confirmation_not_observed'
+                    and auto_mulligan_flow.receipt_in_transit()):
+                # Late replacement entities are normal. Keep checking the receipt
+                # without sending a failure notification or another confirmation.
+                time.sleep(.1)
+                return FSM_CHOOSING_CARD
             message = {
                 'mulligan_ui_not_ready':'等待起手牌动画结束和确认按钮出现。',
-                'waiting_mulligan_recommendation':'等待盒子更新当前换牌推荐。',
+                'waiting_mulligan_recommendation':("等待本地模型换牌决策。" if os.environ.get("HS_RECOMMENDATION_SOURCE")=="hearthmagician" else "等待盒子更新当前换牌推荐。"),
                 'waiting_replacement_entities':'等待游戏实际换牌，尚未确认成功。',
                 'mulligan_already_submitted':'等待换牌阶段结束。',
                 'confirmation_not_observed':'换牌确认未获回执，已停止重复点击，请检查游戏窗口。',
@@ -685,7 +713,9 @@ def ChoosingCardAction():
             _report_automation_diagnostic(result.diagnostics, message)
             time.sleep(.1)
             return FSM_CHOOSING_CARD
-        if result.diagnostics == "CaptureEnvironmentError:recommendation_panel_not_visible":
+        if local_message := _local_retry_message(result.diagnostics):
+            _report_automation_diagnostic("mulligan_"+result.diagnostics, local_message)
+        elif result.diagnostics == "CaptureEnvironmentError:recommendation_panel_not_visible":
             manual_controller.output("盒子推荐面板尚未显示，等待刷新后重试换牌。")
         else:
             _report_automation_diagnostic('mulligan_'+result.diagnostics,
@@ -792,6 +822,46 @@ _auto_concede = AutoConcede()
 _concede_receipts = None
 
 
+_local_rate_sample = None
+
+
+def _accept_winrate(generation, value, options, source):
+    global end_emote_sent, _telegram_rate
+    import math
+    if generation != log_state.game_generation or not options.auto_concede_enabled:
+        return False
+    if type(value) not in (float, int) or not 0 <= value <= 100 or not math.isfinite(value):
+        value = None
+    if telegram_enabled and value is not None:
+        _telegram_rate = (generation, round(value))
+    if not _auto_concede.observe(value, options.auto_concede_threshold):
+        return False
+    info_print(f'{source} 胜率连续两次 ≤ {options.auto_concede_threshold}%，开始确认投降菜单（当前 {value:.2f}%）')
+    if options.end_emote_enabled and not end_emote_sent:
+        end_emote_sent = True
+        _send_configured_emote(options.end_emote, '结束')
+    return True
+
+
+def _on_local_rate(state, estimate):
+    global _local_rate_sample
+    options = _current_match_options()
+    generation = state.game_generation
+    if state.is_end or generation != log_state.game_generation or not options.auto_concede_enabled:
+        return False
+    _auto_concede.bind(generation)
+    if _auto_concede.requested:
+        return _auto_concede.active or _auto_concede.confirmed
+    scope = (generation, getattr(state, 'timeline_generation', 0), options.auto_concede_threshold)
+    key, value = estimate or (None, None)
+    if not _local_rate_sample or _local_rate_sample[0] != scope:
+        _auto_concede.observe(None, options.auto_concede_threshold)
+    elif key is not None and _local_rate_sample[1] == key:
+        return False
+    _local_rate_sample = (scope, key)
+    return _accept_winrate(generation, value, options, '本地 AI')
+
+
 def _tick_match_features(snapshot):
     """Observe winrate on every battle tick, on either player's turn."""
     global start_emote_sent, end_emote_sent, start_emote_ready_at
@@ -852,7 +922,7 @@ def _tick_match_features(snapshot):
             winrate_future = None
             winrate_future_generation = None
         return
-    if winrate_monitor is None and not rank_hold_reason and not missing_recommendation_reason:
+    if winrate_monitor is None and not _auto_concede.requested:
         return
     if winrate_future is not None and winrate_future.done():
         completed, generation = winrate_future, winrate_future_generation
@@ -863,14 +933,7 @@ def _tick_match_features(snapshot):
         except Exception as exc:
             _report_automation_diagnostic('winrate_read_failed', f'AI胜率暂不可读：{type(exc).__name__}:{exc}')
             value = None
-        global _telegram_rate
-        if telegram_enabled and isinstance(value, (int, float)):
-            _telegram_rate = (generation, int(value))
-        if generation == log_state.game_generation and _auto_concede.observe(value, options.auto_concede_threshold):
-            info_print(f'盒子 AI 胜率连续两次 ≤ {options.auto_concede_threshold}%，开始确认投降菜单（当前 {value}%）')
-            if options.end_emote_enabled and not end_emote_sent:
-                end_emote_sent = True
-                _send_configured_emote(options.end_emote, '结束')
+        _accept_winrate(generation, value, options, '盒子 AI')
 
     if _auto_concede.requested:
         try:
@@ -917,7 +980,7 @@ def _tick_match_features(snapshot):
                 except Exception as exc:
                     warn_print('关闭投降菜单失败：'+str(exc))
     concede_attempted_at = 0.0 if (_auto_concede.active or _auto_concede.confirmed) else None
-    if (options.auto_concede_enabled and not _auto_concede.requested and winrate_future is None
+    if (winrate_monitor is not None and options.auto_concede_enabled and not _auto_concede.requested and winrate_future is None
             and time.monotonic() >= winrate_monitor.next_read_at):
         winrate_future = winrate_executor.submit(winrate_monitor.sample)
         winrate_future_generation = log_state.game_generation
@@ -946,6 +1009,15 @@ def _tick_natural_behavior(snapshot):
     except Exception:
         # An optional feature must never turn a usable game into an FSM error.
         if inputs is not None:inputs.natural_timing=False
+
+
+def _local_retry_message(diagnostic):
+    if os.environ.get("HS_RECOMMENDATION_SOURCE") != "hearthmagician":
+        return None
+    return {
+        "local_hand_sync": "等待手牌位置和客户端同步，尚未提交动作。",
+        "local_model_error": "本地 AI 决策失败，正在重试，请查看模型错误详情。",
+    }.get(diagnostic.removeprefix("BoxDataUnavailable:"))
 
 
 def run_automatic_battle_step():
@@ -978,6 +1050,9 @@ def run_automatic_battle_step():
             _report_automation_diagnostic(native['input_block'],input_block_message(native['input_block']))
             time.sleep(.5)
             return None
+    if (snapshot.is_end or not snapshot.is_my_turn) and os.environ.get("HS_RECOMMENDATION_SOURCE") == "hearthmagician":
+        if recommendation_capture is not None:
+            recommendation_capture.observe_frame(snapshot)
     _tick_match_features(snapshot)
     _tick_natural_behavior(snapshot)
     if telegram_enabled and (snapshot.is_end or not snapshot.is_my_turn):
@@ -998,7 +1073,9 @@ def run_automatic_battle_step():
         blocked = result.diagnostics in ("component_transport_disconnected", "component_transport_blocked", "waiting_recommendation_update", "waiting_box_option")
         _telegram_state(snapshot, "flow" if blocked else ("retry" if result.status == FlowStepStatus.RETRY else ""))
     if result.status == FlowStepStatus.RETRY:
-        if result.diagnostics == "discover_choice_still_open":
+        if local_message := _local_retry_message(result.diagnostics):
+            message = local_message
+        elif result.diagnostics == "discover_choice_still_open":
             message = "发现选择仍在，准备重新点击。"
         else:
             message = (
@@ -1026,6 +1103,10 @@ def run_automatic_battle_step():
             "component_source_not_ready": "推荐卡牌身份或位置尚未与游戏同步，等待客户端完成更新。",
             "client_animation_pending": "等待游戏完成当前动画任务，尚未提交下一动作。",
         }
+        if os.environ.get("HS_RECOMMENDATION_SOURCE") == "hearthmagician":
+            observe_messages.update(waiting_box_option="等待客户端同步可操作选项。",
+                                    waiting_recommendation_update="等待客户端确认局面变化。",
+                                    stale_mulligan_recommendation="等待换牌阶段结束。")
         message = observe_messages.get(
             result.diagnostics,
             f"自动流程观察中：{result.diagnostics}")
@@ -1312,6 +1393,13 @@ def AutoHS_automata(stop_after_requeue=False, stop_after_mulligan=False,
                         FSM_state = FSM_CHOOSING_CARD
                 except Exception:
                     pass
+        if (os.environ.get("HS_RECOMMENDATION_SOURCE") == "hearthmagician"
+                and os.environ.get("HS_LOCAL_SINGLE")=="1"
+                and FSM_state in (FSM_CHOOSING_CARD, FSM_BATTLING)
+                and not stop_after_current_game):
+            if not getattr(recommendation_capture, "queued", False):
+                raise SystemExit("refusing existing match")
+            request_stop_after_game()
         previous_state = FSM_state
         FSM_state = FSM_dispatch(FSM_state)
         if stop_after_mulligan and mulligan_submitted and FSM_state == FSM_BATTLING:
