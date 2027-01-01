@@ -156,12 +156,10 @@ class TransportTests(unittest.TestCase):
 class DesktopTests(unittest.TestCase):
     def setUp(self):
         import desktop_app
-        transport_log = patch("src.telegram_transport.trace")
-        transport_log.start()
-        self.addCleanup(transport_log.stop)
-        logger = patch("src.telegram_control.trace")
-        logger.start()
-        self.addCleanup(logger.stop)
+        for target in ("src.telegram_transport.trace", "src.telegram_control.trace", "src.telegram_page.trace"):
+            logger = patch(target)
+            logger.start()
+            self.addCleanup(logger.stop)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         env = patch.dict(os.environ,EMBERARK_DATA_DIR=d.name)
