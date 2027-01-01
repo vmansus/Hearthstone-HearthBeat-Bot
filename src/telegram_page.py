@@ -1,10 +1,11 @@
 """Local-only pairing and access controls."""
+import queue
 import secrets
 import time
 from tkinter import ttk
 import tkinter as tk
 
-from src.telegram_transport import Bot, TOKEN, settings
+from src.telegram_transport import Bot, TOKEN, settings, trace
 
 PERMISSIONS = ("仅通知", "只读查询", "完整控制")
 NOTICES = dict(task="任务启停", alert="异常提醒", recovery="恢复提醒", result="每局结算",
@@ -121,9 +122,29 @@ class TelegramPage:
             self.status.set("请重新填写令牌")
             return
         self.status.set("正在验证令牌…")
-        bot = Bot(self.cfg, self.app.events)
+        bot = Bot(self.cfg, queue.Queue())
         self.controller.attach(bot)
         bot.start()
+        self.app.root.after(50, self.drain, bot)
+
+    def drain(self, bot):
+        # Keep remote commands off the worker log queue. All Tk access stays on the UI thread.
+        if bot is not self.controller.bot or self.app.closing:
+            return
+        try:
+            for _ in range(16):
+                try:
+                    _, args = bot.events.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self.event(*args)
+                except Exception as exc:
+                    trace("failed","desktop",error=exc)
+                    self.status.set("远程操作未完成，请用 /status 重试")
+        finally:
+            if bot is self.controller.bot and not self.app.closing:
+                self.app.root.after(50, self.drain, bot)
 
     def close(self):
         self.pending = None
@@ -173,8 +194,13 @@ class TelegramPage:
         self.status.set(f"{prefix}已连接 @{username} · {hint}")
 
     def event(self, bot, epoch, kind, value, sent):
-        if bot is not self.controller.bot or epoch != bot.epoch or time.monotonic() - sent > 10:
+        if bot is not self.controller.bot or epoch != bot.epoch:
             return
+        elapsed = time.monotonic() - sent
+        if elapsed > 10 and kind not in ("online","offline","menu"):
+            trace("expired",kind,elapsed)
+            return
+        trace("desktop",kind,elapsed,bot.events.qsize())
         if kind == "online":
             self.show_connection(value)
             self.controller.connected()

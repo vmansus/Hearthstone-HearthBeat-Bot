@@ -107,13 +107,36 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(bot.out.qsize(),1)
         self.assertEqual(bot.out.get_nowait()[2:],("new",("99",[])))
 
+    def test_reconnect_keeps_only_fresh_status_request(self):
+        bot = Bot({"owner":11,"role":2},queue.Queue())
+        def api(method, **kw):
+            if method == "getMe":
+                return {"username":"demo"}
+            if kw["offset"] == -1:
+                return [{"update_id":7,"message":message(11,"/status")}]
+            bot.stop.set()
+            return []
+        bot.post = api
+        bot.run()
+        self.assertEqual(bot.events.get_nowait()[1][2],"online")
+        self.assertEqual(bot.events.get_nowait()[1][2],"menu")
+
+    def test_expired_panel_click_only_requests_menu(self):
+        bot = Bot({"owner":11,"role":2},queue.Queue())
+        cb = dict(id="x",message=dict(message(11),message_id=43),data="old.execute")
+        cb["from"] = {"id":11}
+        bot.receive({"callback_query":cb})
+        bot.receive({"callback_query":cb})
+        self.assertEqual(bot.events.get_nowait()[1][2],"menu")
+        self.assertTrue(bot.events.empty())
+
     def test_flush_backlog(self):
         bot = Bot({"owner":11},queue.Queue())
         def api(method, **kw):
             if method == "getMe":
                 return {"username":"demo"}
             if kw["offset"] == -1:
-                return [{"update_id":7, "message":message(11)}]
+                return [{"update_id":7, "message":message(11,"/threshold 10")}]
             bot.stop.set()
             return []
         bot.post = Mock(side_effect=api)
@@ -414,3 +437,13 @@ class DesktopTests(unittest.TestCase):
         self.c.handle("button",photo)
         self.assertEqual(self.bot.photos.qsize(),1)
         self.assertEqual(self.c.page,"home")
+
+    def test_status_drains_independently_of_worker_poll(self):
+        page = self.app.telegram
+        self.bot.username = "demo"
+        self.bot.receive({"message":message(11," /status@demo ")})
+        with patch.object(self.app.root,"after") as after:
+            page.drain(self.bot)
+            after.assert_called_once()
+        self.assertEqual(self.bot.out.get_nowait()[2],"new")
+        self.assertTrue(self.bot.events.empty())

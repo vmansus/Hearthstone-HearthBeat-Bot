@@ -96,6 +96,7 @@ class Bot(threading.Thread):
         self.panel = None
         self.username = ""
         self.cooldown = 0
+        self.next_recovery = 0
 
     def emit(self, kind, payload):
         if not self.stop.is_set():
@@ -263,6 +264,12 @@ class Bot(threading.Thread):
                 if active:
                     trace("received","button")
                     self.emit("button", data.split(".", 1)[1])
+                elif self.config.get("role",0) and time.monotonic() >= self.next_recovery:
+                    # Recover the keyboard, never replay an old control action.
+                    self.next_recovery = time.monotonic()+5
+                    trace("received","expired_panel")
+                    self.emit("menu",None)
+                    reply["text"] = "面板已失效，正在获取新面板。原操作未执行。"
                 else:
                     reply["text"] = ("当前仅接收通知，请在电脑修改权限" if self.config.get("role") == 0
                                      else "面板已失效，请发送 /status 获取新面板")
@@ -273,7 +280,9 @@ class Bot(threading.Thread):
             return
         if abs(time.time() - msg.get("date", 0)) > 60:
             return
-        text = msg.get("text", "")
+        text = (msg.get("text") or "").strip()
+        if self.username and text.lower() in {cmd+"@"+self.username.lower() for cmd in ("/status","/menu","/start")}:
+            text = text.split("@",1)[0]
         if not self.config.get("owner") and text.startswith("/start "):
             self.emit("pair", (uid, text[7:]))
         elif uid == self.config.get("owner") and text in ("/start", "/status", "/menu"):
@@ -305,6 +314,12 @@ class Bot(threading.Thread):
                     offset = stale[-1]["update_id"] + 1 if stale else 0
                     self.emit("online", self.username)
                     trace("online","poll")
+                    # Restore only a fresh explicit status query arriving during reconnect.
+                    # Never deliver offline button clicks, pairing links or control commands.
+                    for update in stale:
+                        msg = update.get("message",{})
+                        if (msg.get("text") or "").strip() == "/status" and 0 <= time.time()-msg.get("date",0) <= 15:
+                            self.receive(update)
                 try:
                     batch = self.post("getUpdates", offset=offset, timeout=3, limit=20)
                 except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError):
