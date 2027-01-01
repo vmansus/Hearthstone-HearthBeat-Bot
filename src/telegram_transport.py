@@ -1,6 +1,8 @@
 """Private Bot API connection. No webhook, local server or third-party relay."""
 import http.client
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import queue
 import re
 import secrets
@@ -11,6 +13,30 @@ from datetime import datetime
 from src.app_paths import user_data_dir
 
 TOKEN = re.compile(r"[0-9]{5,16}:[A-Za-z0-9_-]{30,100}")
+
+
+_diagnostics = logging.getLogger("hearthbeat.telegram.transport")
+_diagnostics.propagate = False
+_log_lock = threading.Lock()
+
+
+def trace(stage, operation, elapsed=0, depth=0, error=None):
+    """Only internal labels, timing, queue depth and exception type. Never log payloads."""
+    try:
+        with _log_lock:
+            if not _diagnostics.handlers:
+                folder = user_data_dir() / "logs"
+                folder.mkdir(parents=True, exist_ok=True)
+                handler = RotatingFileHandler(folder / "telegram.log", maxBytes=256*1024,
+                                              backupCount=2, encoding="utf8")
+                handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+                _diagnostics.addHandler(handler)
+                _diagnostics.setLevel(logging.INFO)
+        code = error.args[0] if isinstance(error, ValueError) and error.args and type(error.args[0]) is int else 0
+        _diagnostics.info("%s %s ms=%d pending=%d error=%s code=%s", stage, operation,
+                          elapsed*1000, depth, type(error).__name__ if error else "-", code)
+    except Exception:
+        pass
 
 
 def settings(data=None):
@@ -60,11 +86,16 @@ class Bot(threading.Thread):
         self.config = dict(config)
         self.events = events
         self.stop = threading.Event()
-        self.out = queue.Queue(64)
+        self.out = queue.Queue(1)
+        self.acks = queue.Queue(32)
+        self.photos = queue.Queue(1)
+        self.notices = queue.Queue(32)
+        self.photo_busy = threading.Lock()
+        self.local = threading.local()
         self.epoch = secrets.token_hex(6)
         self.panel = None
         self.username = ""
-        self.retry = 0
+        self.cooldown = 0
 
     def emit(self, kind, payload):
         if not self.stop.is_set():
@@ -73,7 +104,13 @@ class Bot(threading.Thread):
     def post(self, method, **args):
         if self.stop.is_set():
             raise InterruptedError()
-        conn = http.client.HTTPSConnection("api.telegram.org", timeout=12)
+        # Retire idle sockets before a non-repeatable upload or notification.
+        if time.monotonic() - getattr(self.local, "last_use", 0) > 15:
+            self.disconnect()
+        conn = getattr(self.local, "connection", None)
+        if conn is None:
+            conn = http.client.HTTPSConnection("api.telegram.org", timeout=12 if method in ("sendPhoto","getUpdates") else 6)
+            self.local.connection = conn
         mime = "application/json"
         if method == "sendPhoto":
             boundary = secrets.token_hex(16)
@@ -88,24 +125,108 @@ class Bot(threading.Thread):
             conn.request("POST", "/bot" + self.config["token"] + "/" + method,
                          body, {"Content-Type": mime})
             packet = json.loads(conn.getresponse().read())
-        finally:
-            conn.close()
+            self.local.last_use = time.monotonic()
+        except Exception:
+            self.disconnect()
+            raise
         if not packet.get("ok"):
-            self.retry = packet.get("parameters", {}).get("retry_after", 0)
+            retry = packet.get("parameters", {}).get("retry_after", 0)
+            if retry:
+                self.cooldown = max(self.cooldown, time.monotonic() + retry)
             if "message is not modified" in packet.get("description", ""):
                 return True
             raise ValueError(packet.get("error_code"))
         return packet["result"]
 
-    def deliver(self, kind, value):
+    def disconnect(self):
+        conn = getattr(self.local, "connection", None)
+        if conn is not None:
+            self.local.connection = None
+            conn.close()
+
+    def enqueue(self, kind, value):
+        if self.stop.is_set():
+            return False
+        lane = {"photo":self.photos, "ack":self.acks, "notice":self.notices}.get(kind, self.out)
+        if kind == "photo" and not self.photo_busy.acquire(blocking=False):
+            return False
+        if lane is self.out:
+            # Only the newest keyboard is valid. Preserve explicit /status requests.
+            try:
+                _,_,previous,_ = lane.get_nowait()
+                if previous == "new":
+                    kind = "new"
+            except queue.Empty:
+                pass
+        try:
+            lane.put_nowait((self.epoch, time.monotonic(), kind, value))
+        except queue.Full:
+            if kind == "photo":
+                self.photo_busy.release()
+            raise
+        return True
+
+    def sender(self, lane):
+        try:
+            while not self.stop.is_set():
+                try:
+                    epoch,queued,kind,value = lane.get(timeout=.5)
+                except queue.Empty:
+                    continue
+                try:
+                    if epoch != self.epoch:
+                        continue
+                    wait = self.cooldown - time.monotonic()
+                    if wait > 0 and self.stop.wait(wait):
+                        return
+                    started = time.monotonic()
+                    if epoch != self.epoch or self.stop.is_set():
+                        continue
+                    if lane is self.out and not lane.empty():
+                        continue
+                    if kind == "ack" and started - queued > 8:
+                        continue
+                    trace("dispatch",kind,started-queued,lane.qsize())
+                    try:
+                        self.deliver(kind,value,epoch)
+                    except (OSError,http.client.HTTPException):
+                        # Retry only an idempotent edit, never a command or photo upload.
+                        if kind != "edit" or not self.panel or not lane.empty() or epoch != self.epoch:
+                            raise
+                        self.deliver(kind,value,epoch)
+                    trace("sent",kind,time.monotonic()-started,lane.qsize())
+                except Exception as exc:
+                    trace("failed",kind,time.monotonic()-queued,lane.qsize(),exc)
+                    if epoch == self.epoch and not self.stop.is_set() and kind != "ack":
+                        self.emit("delivery_error",kind)
+                        if kind == "photo":
+                            try:
+                                self.enqueue("notice",("截图发送失败，请稍后重试。",False))
+                            except queue.Full:
+                                pass
+                finally:
+                    if kind == "photo":
+                        self.photo_busy.release()
+        finally:
+            self.disconnect()
+
+    def deliver(self, kind, value, epoch):
+        if epoch != self.epoch or self.stop.is_set():
+            return
+        if kind == "ack":
+            self.post("answerCallbackQuery", **value)
+            return
         uid = self.config.get("owner")
         if not uid:
             return
         if kind == "photo":
-            try:
-                data = photo(value)
-            except Exception:
-                self.post("sendMessage", chat_id=uid, text="绑定窗口暂不可用，未发送截图。")
+            if not self.config.get("photo") or not self.config.get("role"):
+                return
+            start = time.monotonic()
+            trace("capture","photo")
+            data = photo(value)
+            trace("captured","photo",time.monotonic()-start)
+            if epoch != self.epoch or self.stop.is_set():
                 return
             self.post("sendPhoto", chat_id=uid, photo=data)
             return
@@ -123,7 +244,9 @@ class Bot(threading.Thread):
             except ValueError as exc:
                 if exc.args != (400,):
                     raise
-        self.panel = self.post("sendMessage", **args)["message_id"]
+        panel = self.post("sendMessage", **args)["message_id"]
+        if epoch == self.epoch:
+            self.panel = panel
 
     def receive(self, update):
         cb = update.get("callback_query")
@@ -138,14 +261,15 @@ class Bot(threading.Thread):
                           and data.startswith(self.epoch + "."))
                 reply = {}
                 if active:
+                    trace("received","button")
                     self.emit("button", data.split(".", 1)[1])
                 else:
                     reply["text"] = ("当前仅接收通知，请在电脑修改权限" if self.config.get("role") == 0
                                      else "面板已失效，请发送 /status 获取新面板")
                 try:
-                    self.post("answerCallbackQuery", callback_query_id=cb["id"], **reply)
-                except ValueError:
-                    pass
+                    self.enqueue("ack", dict(callback_query_id=cb["id"], **reply))
+                except queue.Full:
+                    trace("dropped","ack",depth=self.acks.qsize())
             return
         if abs(time.time() - msg.get("date", 0)) > 60:
             return
@@ -153,11 +277,22 @@ class Bot(threading.Thread):
         if not self.config.get("owner") and text.startswith("/start "):
             self.emit("pair", (uid, text[7:]))
         elif uid == self.config.get("owner") and text in ("/start", "/status", "/menu"):
+            trace("received","menu")
             self.emit("menu", None)
         elif uid == self.config.get("owner") and re.fullmatch(r"/(?:threshold \d{1,3}|emotes \d{1,2} \d{1,3} \d{1,2}|schedule \d\d:\d\d \d\d:\d\d)", text):
+            trace("received","input")
             self.emit("input", text)
 
     def run(self):
+        for lane in (self.out, self.photos, self.acks, self.notices):
+            threading.Thread(target=self.sender,args=(lane,),daemon=True).start()
+        try:
+            self.poll_updates()
+        finally:
+            self.stop.set()
+            self.disconnect()
+
+    def poll_updates(self):
         delay = 1
         offset = -1
         while not self.stop.is_set():
@@ -169,23 +304,25 @@ class Bot(threading.Thread):
                                       allowed_updates=["message", "callback_query"])
                     offset = stale[-1]["update_id"] + 1 if stale else 0
                     self.emit("online", self.username)
-                for _ in range(6):
-                    try:
-                        kind, value = self.out.get_nowait()
-                    except queue.Empty:
-                        break
-                    self.deliver(kind, value)
-                for item in self.post("getUpdates", offset=offset, timeout=2, limit=20):
+                    trace("online","poll")
+                try:
+                    batch = self.post("getUpdates", offset=offset, timeout=3, limit=20)
+                except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError):
+                    # A peer can close an idle keep-alive socket between requests.
+                    self.disconnect()
+                    batch = self.post("getUpdates", offset=offset, timeout=3, limit=20)
+                for item in batch:
                     offset = item["update_id"] + 1
                     self.receive(item)
                 delay = 1
             except Exception as exc:
                 self.epoch = secrets.token_hex(6)
                 self.panel = None
-                self.out = queue.Queue(64)
+                trace("offline","poll",error=exc)
+                self.disconnect()
                 offset = -1
                 code = str(exc.args[0]) if isinstance(exc, ValueError) and exc.args and type(exc.args[0]) is int else ""
                 self.emit("offline", {"401": "令牌无效", "409": "机器人已被占用，请检查其他实例或 webhook",
                                       "403": "私聊不可用，请检查是否屏蔽机器人"}.get(code, "连接失败，正在重试"))
-                self.stop.wait(max(delay, self.retry))
+                self.stop.wait(max(delay, self.cooldown - time.monotonic()))
                 delay = min(60, delay * 2)

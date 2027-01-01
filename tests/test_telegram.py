@@ -3,6 +3,7 @@ from pathlib import Path
 import queue
 import tempfile
 import time
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -14,6 +15,11 @@ def message(uid, text="/status", chat="private"):
 
 
 class TransportTests(unittest.TestCase):
+    def setUp(self):
+        logger = patch("src.telegram_transport.trace")
+        logger.start()
+        self.addCleanup(logger.stop)
+
     def test_only_owner_private(self):
         q = queue.Queue()
         bot = Bot({"owner":11},q)
@@ -34,10 +40,72 @@ class TransportTests(unittest.TestCase):
         cb["message"]["message_id"] = 43
         bot.receive({"callback_query":cb})
         self.assertTrue(bot.events.empty())
-        self.assertIn("/status",bot.post.call_args.kwargs["text"])
+        self.assertIn("/status",bot.acks.get_nowait()[3]["text"])
         cb["message"]["message_id"] = 42
         bot.receive({"callback_query":cb})
         self.assertEqual(bot.events.get_nowait()[1][3],"key")
+
+    def test_blocked_poll_upload_and_ack_do_not_delay_panel(self):
+        bot = Bot({"owner":11,"role":2,"photo":True},queue.Queue())
+        release = threading.Event()
+        blocked = {k:threading.Event() for k in ("getUpdates","sendPhoto","answerCallbackQuery")}
+        edited = threading.Event()
+        def api(method, **kw):
+            if method == "getMe":
+                return {"username":"demo"}
+            if method=="getUpdates" and kw["offset"]==-1:
+                return []
+            if method in blocked:
+                blocked[method].set()
+                release.wait(5)
+                return []
+            if method=="editMessageText":
+                edited.set()
+                return True
+            raise AssertionError(method)
+        bot.post = api
+        bot.panel = 9
+        with patch("src.telegram_transport.photo",return_value=b"test"):
+            bot.start()
+            try:
+                self.assertTrue(blocked["getUpdates"].wait(2))
+                bot.enqueue("ack", {"callback_query_id":"cb"})
+                self.assertTrue(bot.enqueue("photo",object()))
+                self.assertTrue(blocked["sendPhoto"].wait(2))
+                self.assertTrue(blocked["answerCallbackQuery"].wait(2))
+                self.assertFalse(bot.enqueue("photo",object()))
+                bot.enqueue("edit",("test",[]))
+                self.assertTrue(edited.wait(1))
+            finally:
+                bot.stop.set()
+                release.set()
+                bot.join(2)
+
+    def test_photo_timeout_does_not_invalidate_panel(self):
+        bot = Bot({"owner":11,"role":2,"photo":True},queue.Queue())
+        epoch = bot.epoch
+        bot.panel = 42
+        bot.enqueue("photo",object())
+        with patch("src.telegram_transport.photo",side_effect=TimeoutError):
+            thread=threading.Thread(target=bot.sender,args=(bot.photos,),daemon=True)
+            thread.start()
+            try:
+                self.assertEqual(bot.events.get(timeout=2)[1][2],"delivery_error")
+                self.assertEqual(bot.notices.get(timeout=2)[2],"notice")
+            finally:
+                bot.stop.set()
+                thread.join(2)
+        self.assertFalse(bot.photo_busy.locked())
+        self.assertEqual(bot.epoch,epoch)
+        self.assertEqual(bot.panel,42)
+
+    def test_latest_panel_wins(self):
+        bot = Bot({"owner":11},queue.Queue())
+        bot.enqueue("new",("first",[]))
+        for i in range(100):
+            bot.enqueue("edit",(str(i),[]))
+        self.assertEqual(bot.out.qsize(),1)
+        self.assertEqual(bot.out.get_nowait()[2:],("new",("99",[])))
 
     def test_flush_backlog(self):
         bot = Bot({"owner":11},queue.Queue())
@@ -65,6 +133,12 @@ class TransportTests(unittest.TestCase):
 class DesktopTests(unittest.TestCase):
     def setUp(self):
         import desktop_app
+        transport_log = patch("src.telegram_transport.trace")
+        transport_log.start()
+        self.addCleanup(transport_log.stop)
+        logger = patch("src.telegram_control.trace")
+        logger.start()
+        self.addCleanup(logger.stop)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         env = patch.dict(os.environ,EMBERARK_DATA_DIR=d.name)
@@ -240,7 +314,7 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(bot.events.empty())
         bot.receive({"message":message(12)})
         page.event(*bot.events.get_nowait()[1])
-        _,(body,rows) = bot.out.get_nowait()
+        _,_,_,(body,rows) = bot.out.get_nowait()
         self.assertIn("完整控制",body)
         self.assertIn("控制与设置",str(rows))
         self.assertNotIn("游戏截图",str(rows))
@@ -256,7 +330,7 @@ class DesktopTests(unittest.TestCase):
         self.c.attach(bot)
         self.c.connected()
         self.c.handle("menu",None)
-        _,(body,rows) = bot.out.get_nowait()
+        _,_,_,(body,rows) = bot.out.get_nowait()
         self.assertIn("只读查询",body)
         self.assertNotIn("控制与设置",str(rows))
 
@@ -325,3 +399,18 @@ class DesktopTests(unittest.TestCase):
             self.app.save_button.invoke()
         persist.assert_not_called()
         self.assertIn("令牌格式无效",page.status.get())
+
+    def test_photo_clicked_while_events_update_in_flight(self):
+        self.app.process = Mock()
+        self.app.bound_client = Mock()
+        self.bot.config["photo"] = True
+        self.c.display("home")
+        photo = self.key("photo")
+        logs = next(k for k,v in self.c.keys.items() if v[1]=="logs")
+        old_control = self.key("confirm")
+        self.c.handle("button",logs)
+        self.c.handle("button",old_control)
+        self.assertEqual(self.c.page,"logs")
+        self.c.handle("button",photo)
+        self.assertEqual(self.bot.photos.qsize(),1)
+        self.assertEqual(self.c.page,"home")

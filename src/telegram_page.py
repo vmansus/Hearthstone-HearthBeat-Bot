@@ -178,6 +178,11 @@ class TelegramPage:
         if kind == "online":
             self.show_connection(value)
             self.controller.connected()
+        elif kind == "delivery_error":
+            label = {"photo":"截图", "notice":"通知"}.get(value,"面板")
+            if value in ("new","edit"):
+                self.controller.panel_failed = True
+            self.status.set(f"{label}发送失败，接收仍在运行。请发送 /status 重试，详情见 logs/telegram.log")
         elif kind == "offline":
             self.status.set(value)
             self.controller.online = False
