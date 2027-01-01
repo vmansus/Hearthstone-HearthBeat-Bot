@@ -469,6 +469,22 @@ class LiveSpecialFlowTests(unittest.TestCase):
 
 
 class PreciseTargetTests(unittest.TestCase):
+    def test_new_location_rechecks_moving_center_without_clicking_stale_point(self):
+        def frame(x,option):
+            return dict(width=1000,height=600,option_id=option,moused_entity_id='8',
+                        board=[card('8','BE_561',x,300,card_type='LOCATION')])
+        geometry=WindowGeometry(10,(0,0,1000,600),96)
+        for option in (11,12):
+            reader=Mock();bridge=Mock()
+            reader.snapshot.side_effect=[frame(500,11),frame(475,11),frame(475,option)]
+            with patch.object(click,'ui_reader',reader),patch.object(click,'message_input',bridge),patch.object(click,'get_HS_hwnd',return_value=10),patch.object(click,'read_window_geometry',return_value=geometry):
+                if option==11:
+                    click.click_live_entity('8')
+                    bridge.click.assert_called_once_with(10,(475,300),'left')
+                else:
+                    with self.assertRaises(WindowUnavailable):click.click_live_entity('8')
+                    bridge.click.assert_not_called()
+
     def test_hand_standin_center_miss_still_tries_card_upper_area(self):
         target=dict(card('30','TTN_932',950,330),zone='HAND',hand_hit_point=dict(x=500,y=550,z=20))
         ui=dict(width=1000,height=600,board=[],enemy_board=[],hand=[target])

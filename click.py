@@ -103,11 +103,17 @@ def click_live_entity(entity_id,hover_check=True):
     expected=action_geometry.get()
     if expected is not None and expected!=geometry:raise not_sent('实体点击前窗口已变化')
     ui=ui_reader.snapshot(0);card=locate(ui)
+    location=card.get('card_type')=='LOCATION' and card in ui.get('board',[])
+    original_option=ui.get('option_id')
     if presented(ui):expected_choice=choice_key(ui)
     if hover_check and card.get('zone')=='HAND' and card.get('hand_hit_point'):
         offsets=((0,0),(0,-.06),(-.03,-.04),(.03,-.04),(-.05,-.03),(0,-.1))
     elif hover_check and card.get('zone')=='HAND':
         offsets=((0,-.06),(-.03,-.04),(.03,-.04),(-.05,-.03),(0,-.1),(0,0))
+    elif location and hover_check:
+        # Newly played locations can slide into place after input is enabled.
+        # Track the current center before trying nearby points, without clicking.
+        offsets=((0,0),(0,0),(0,0),(0,-.018),(-.018,0),(.018,0),(0,.018))
     else:offsets=((0,0),(-.018,0),(.018,0),(0,-.018),(0,.018)) if hover_check else ((0,0),)
     for dx,dy in offsets:
         point=card.get('point') or {}
@@ -121,6 +127,17 @@ def click_live_entity(entity_id,hover_check=True):
             message_input.move(hwnd,(x,y))
             ui=ui_reader.snapshot(0);card=locate(ui)
             if not hit(ui,card):ui=ui_reader.snapshot(0);card=locate(ui)
+            if location:
+                if (ui.get('option_id')!=original_option or ui.get('is_my_turn') is False
+                        or ui.get('input_enabled') is False or card not in ui.get('board',[])
+                        or card.get('active') is False or card.get('card_type')!='LOCATION'):
+                    raise not_sent('地标可操作状态已变化，未发送点击')
+                center=card.get('point') or {}
+                if (not hit(ui,card) or center.get('z',0)<=0 or
+                        abs(center['x']-point['x'])>geometry.size[1]*.008 or
+                        abs(center['y']-point['y'])>geometry.size[1]*.008):
+                    time.sleep(.025)
+                    continue
             observations.append(dict(point=[x,y],moused=ui.get('moused_entity_id'),actor=(ui.get('input_diagnostics') or {}).get('raycast_actor_instance'),raycast_entity=(ui.get('input_diagnostics') or {}).get('raycast_entity_id'),input_mouse=ui.get('input_mouse')))
             if not hit(ui,card):continue
         if read_window_geometry(hwnd)!=geometry:raise not_sent('实体点击确认时窗口已变化')

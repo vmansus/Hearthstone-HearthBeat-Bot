@@ -21,6 +21,18 @@ class Executor:
 
 
 class MulliganConfirmationTests(unittest.TestCase):
+    def test_late_receipt_grace_does_not_reclick_or_mask_stall(self):
+        from unittest.mock import patch
+        flow,executor,_=self.marked_flow(slots=())
+        with patch('src.flow.mulligan_flow.time.monotonic',return_value=100) as clock:
+            self.assertEqual(flow.run().status,MulliganStatus.PENDING)
+            self.assertTrue(flow.receipt_in_transit())
+            clock.return_value=104
+            self.assertFalse(flow.receipt_in_transit())
+            executor.state.mulligan_state='DONE'
+            self.assertEqual(flow.run().status,MulliganStatus.CONFIRMED)
+            self.assertEqual(executor.confirm_clicks,4)
+
     def test_does_not_click_during_opening_animation(self):
         state=SimpleNamespace(my_hand_cards=[],mulligan_state='INPUT')
         executor=Executor(state,succeeds_on=1)

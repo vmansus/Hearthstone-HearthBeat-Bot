@@ -22,7 +22,7 @@ EMOTE_LABELS = {
     "wow": "哇哦", "oops": "失误", "threaten": "威胁",
 }
 from src.queue_mode import QUEUE_MODE_LABELS
-RECOMMENDATION_SOURCES = {'盒子通讯直读':'component','OCR 识别':'ocr'}
+from src.decision_sources import SOURCES as RECOMMENDATION_SOURCES
 
 
 def source_label(value):
@@ -105,6 +105,7 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
     client = bind_game_client(pid, game_executable)
     print(f"已绑定炉石客户端 PID {client.pid}：{client.executable}", flush=True)
     from src.client_session_tools import ClientSessionTools
+    state=None
     health=ClientSessionTools(client.pid,client.executable,
                               APP_ROOT/'ui/EmberArk.SessionTools.v37.dll','game_info')
     try:
@@ -124,7 +125,8 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
     battlegrounds=False
     os.environ['HS_GAME_MODE']='constructed'
     from print_info import set_log_level
-    set_log_level(config.get('log_level','INFO'))
+    # The desktop filters its own view. Keep ordinary events for later replay.
+    set_log_level('INFO')
     os.environ['HS_INPUT_BACKEND']=str(config.get('input_backend','isolated_client'))
     collector = None
     source = os.environ.get('HS_SELECTED_RECOMMENDATION_SOURCE') or config.get(
@@ -135,7 +137,17 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
         raise ValueError('酒馆战棋单人模式需要选择“通讯直读”推荐数据源')
     for key in ('HS_RECOMMENDATION_SOURCE','HS_BOX_COMPONENT_PACKET','HS_BOX_GAME_PID'):
         os.environ.pop(key,None)
-    print('本次推荐数据源：'+source_label(source),flush=True)
+    print('本次决策来源：'+source_label(source),flush=True)
+    if source == "hearthmagician":
+        if config.get("queue_mode")=="wild_ranked":
+            raise ValueError("本地 AI 仅支持标准模式。请选择标准排位或使用标准套牌的休闲对战。")
+        if not isinstance(state,dict):
+            raise RuntimeError("cannot verify idle client")
+        if not deck_name.strip() or config.get("input_backend","isolated_client")!="isolated_client":
+            raise ValueError("本地 AI 需要选择套牌和隔离输入")
+        from src.decision_sources import preflight
+        preflight(source,APP_ROOT)
+        os.environ.update(HS_RECOMMENDATION_SOURCE=source, HS_BOX_GAME_PID=str(pid))
     if source == 'component':
         import atexit
         import psutil
@@ -181,9 +193,6 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
                     fsm.request_stop_after_game()
                 elif command == "stop_now":
                     fsm.request_immediate_stop()
-                elif command.startswith('log_level:'):
-                    from print_info import set_log_level
-                    set_log_level(command.split(':',1)[1])
             except Exception as exc:
                 print(f"控制指令失败：{type(exc).__name__}:{exc}", flush=True)
 
@@ -292,6 +301,7 @@ class DesktopApp:
         self.automation_requested=False
         self.recommendation_source = tk.StringVar(value=source_label(
             config.get('recommendation_source','ocr')))
+        self.saved_box_mode=config.get("box_read_mode","component")
         self.active_source = None
 
         native_default = APP_ROOT / "native"
@@ -304,7 +314,9 @@ class DesktopApp:
         from src.log_policy import LogFilter, DISPLAY_LEVELS
         level=config.get('log_level','INFO')
         self.log_level=tk.StringVar(value=level if level in DISPLAY_LEVELS else 'INFO')
-        self._log_filter=LogFilter(self.log_level.get())
+        from collections import deque
+        self._log_filter = LogFilter()
+        self._log_history = {level: deque(maxlen=800) for level in DISPLAY_LEVELS}
         self.log_root = tk.StringVar(value=str(config.get("log_root") or ""))
         self.concede_enabled = tk.BooleanVar(
             value=bool(config.get("auto_concede_enabled", False)))
@@ -463,6 +475,7 @@ class DesktopApp:
         config.update(options.as_dict())
         config.update(self.updates.preferences())
         config.pop('name',None)
+        config["box_read_mode"]=RECOMMENDATION_SOURCES[self.box_mode.get()]
         config.update(recommendation_source=source,log_level=self.log_level.get(),
                       log_root=self.log_root.get().strip(),
                       message_native_dir=self.native_dir.get().strip(),
@@ -480,7 +493,6 @@ class DesktopApp:
                 return False
             if any(config[k] != before.get(k) for k in ('deck_name', 'queue_mode')):
                 self._send_control('reload_deck')
-            self._send_control('log_level:'+self.log_level.get())
             self._append("配置已保存。")
         if getattr(self, "telegram", None):
             self.telegram.controller.saved = self.telegram.controller.preferences()
@@ -501,6 +513,13 @@ class DesktopApp:
         if not (self._save(remote=True) if remote else self._save()):
             return
         self.start_source = RECOMMENDATION_SOURCES[self.recommendation_source.get()]
+        if self.start_source == "hearthmagician":
+            from src.decision_sources import preflight, StartupDependencyError
+            try:
+                preflight(self.start_source, APP_ROOT)
+            except StartupDependencyError as exc:
+                self._start_error(str(exc), scheduled)
+                return
         native = Path(self.native_dir.get())
         from web_ui import load_config
         backend=load_config().get('input_backend','isolated_client')
@@ -627,15 +646,17 @@ class DesktopApp:
                     at=time.time(),game_pid=getattr(guard,'pid',None),**proof))
 
     def _start_worker(self, client):
-        if getattr(self,'start_source',None)=='component':
-            from src.startup_dependencies import component_box_pid,StartupDependencyError
-            try:component_box_pid()
-            except StartupDependencyError as exc:
-                self.automation_requested=False;self.launch_pending=False
-                self.status.set('等待炉石盒子')
-                self._append('启动前检查未通过：'+str(exc))
-                self._set_buttons(False)
-                return
+        from src.decision_sources import preflight,StartupDependencyError
+        source=getattr(self,"start_source",None) or RECOMMENDATION_SOURCES[self.recommendation_source.get()]
+        try:
+            preflight(source,APP_ROOT)
+        except StartupDependencyError as exc:
+            self.automation_requested=False
+            self.launch_pending=False
+            self.status.set("本地 AI 不可用" if source=="hearthmagician" else "等待炉石盒子")
+            self._append("启动前检查未通过："+str(exc))
+            self._set_buttons(False)
+            return
         from src.client_recovery import ClientExitProbe
         if getattr(self,'recovery_probe',None) is not None:self.recovery_probe.close()
         self.recovery_probe=ClientExitProbe(client)
@@ -660,7 +681,7 @@ class DesktopApp:
         selected = getattr(self,'start_source',
                            RECOMMENDATION_SOURCES[self.recommendation_source.get()])
         env['HS_SELECTED_RECOMMENDATION_SOURCE'] = selected
-        env['EMBERARK_LOG_LEVEL'] = self.log_level.get()
+        env['EMBERARK_LOG_LEVEL'] = 'INFO'
         try:
             from src.owned_processes import WorkerJob
             self._worker_job = WorkerJob()
@@ -808,30 +829,50 @@ class DesktopApp:
         self._telegram_call("observe", line)
         if line.startswith(("@hb:", "@event:")):
             return
-        self._log_filter.minimum=self.log_level.get()
-        if not self._log_filter.accepts(line):
+        from src.log_policy import enabled
+        level = self._log_filter.classify(line)
+        if level == "DEBUG":
             return
-        self.log.configure(state="normal")
-        if any(word in line for word in ("失败", "异常", "错误", "超时")):
+        if level == "ERROR" or any(word in line for word in ("失败", "异常", "错误", "超时")):
             tag = "error"
         elif any(word in line for word in ("已启动", "已绑定", "已选择", "已关闭")):
             tag = "success"
         else:
             tag = "muted"
-        self.log.insert("end", line + "\n", tag)
-        if int(self.log.index("end-1c").split(".")[0]) > 800:
-            self.log.delete("1.0", "200.0")
-        self.log.see("end")
-        self.log.configure(state="disabled")
+        entry = (line + "\n", tag)
+        selected = self.log_level.get()
+        # Keep a bounded history per view so INFO chatter cannot evict errors.
+        for minimum, history in self._log_history.items():
+            if not enabled(level, minimum):
+                continue
+            trim = history[0][0].count('\n') if len(history) == history.maxlen else 0
+            history.append(entry)
+            if minimum == selected:
+                self._render_log((entry,), trim=trim)
+
+    def _render_log(self, entries, *, reset=False, trim=0):
+        self.log.configure(state="normal")
+        try:
+            if reset:
+                self.log.delete("1.0", "end")
+            elif trim:
+                self.log.delete("1.0", f"{trim + 1}.0")
+            if entries:
+                self.log.insert("end", *(part for entry in entries for part in entry))
+            self.log.see("end")
+        finally:
+            self.log.configure(state="disabled")
 
     def _change_log_level(self):
         from web_ui import load_config, save_config
-        from src.log_policy import DISPLAY_LEVELS
-        value=self.log_level.get()
-        if value not in DISPLAY_LEVELS:return
-        config=load_config();config.pop('name',None);config['log_level']=value;save_config(config)
-        self._log_filter.minimum=value
-        self._send_control('log_level:'+value)
+        value = self.log_level.get()
+        if value not in self._log_history:
+            return
+        self._render_log(self._log_history[value], reset=True)
+        config = load_config()
+        config.pop("name", None)
+        config["log_level"] = value
+        save_config(config)
 
     def _tick_recovery(self):
         if getattr(getattr(self,'updates',None),'armed',False):return

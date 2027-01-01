@@ -101,5 +101,12 @@ def parse_power_record(raw):
     elif token == 'BLOCK_START':
         block = re.fullmatch(r'BLOCK_START BlockType=([A-Z_]+) Entity=(.*?) EffectCardId=.*', body)
         if block:
-            return _record(kind.LOG_LINE_BLOCK_START, type=block[1], card=block[2])
+            extra = {}
+            if block[1] in ("ATTACK", "PLAY"):
+                target = re.search(r" Target=(.*?) SubOption=", body)
+                if target:
+                    ref = entity_identity(target[1])
+                    if ref and ref.isdecimal() and ref != "0":
+                        extra["target"] = ref
+            return _record(kind.LOG_LINE_BLOCK_START, type=block[1], card=block[2], **extra)
     return None

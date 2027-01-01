@@ -32,6 +32,9 @@ class LogFilter:
         self.traceback=False
 
     def accepts(self,line):
+        return enabled(self.classify(line),self.minimum)
+
+    def classify(self,line):
         if line.startswith('Traceback (most recent call last)'):
             self.traceback=True
         if self.traceback:
@@ -39,5 +42,5 @@ class LogFilter:
                 self.traceback=False
             else:
                 if re.match(r'^[\w.]+(?:Error|Exception)(?::|$)',line):self.traceback=False
-                return enabled('ERROR',self.minimum)
-        return enabled(line_level(line),self.minimum)
+                return 'ERROR'
+        return line_level(line)

@@ -84,11 +84,43 @@ class NaturalBehaviorTests(unittest.TestCase):
   self.ui['emotes']['shown']=False;self.clock=25;self.behavior.tick(self.state,self.options)
   self.assertEqual(self.inputs.click.call_count,2)
   self.clock=31;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,2)
+  self.state.game_num_turns_in_play=6
+  self.clock=32;self.behavior.tick(self.state,self.options)
+  self.clock=50;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,2)
+  self.state.game_num_turns_in_play=8
+  self.clock=51;self.behavior.tick(self.state,self.options)
+  self.clock=58;self.behavior.tick(self.state,self.options)
   self.assertEqual(self.inputs.click.call_count,3)
-  self.ui['emotes']['shown']=True;self.clock=31.2;self.behavior.tick(self.state,self.options)
+  self.ui['emotes']['shown']=True;self.clock=58.2;self.behavior.tick(self.state,self.options)
   self.assertEqual(self.behavior.emote_count,2)
   self.ui['emotes']['shown']=False;self.clock=100;self.behavior.tick(self.state,self.options)
   self.assertEqual(self.inputs.click.call_count,4)
+
+ def test_low_frequency_skips_whole_turn_with_no_reroll(self):
+  self.options=replace(self.options,natural_emote_enabled=True,natural_idle=False)
+  self.rng.random.return_value=.3
+  for now in range(60):
+   self.clock=now;self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_not_called()
+  self.rng.random.assert_called_once()
+  self.options=replace(self.options,natural_frequency='medium')
+  self.state.game_num_turns_in_play=6
+  self.rng.uniform.return_value=13
+  for now in range(60,73):
+   self.clock=now;self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_not_called()
+  self.clock=73;self.behavior.tick(self.state,self.options)
+  self.inputs.click.assert_called_once_with(5,(500,500),'right')
+
+ def test_no_catch_up_send_when_cooldown_expires(self):
+  self.open_emote();self.clock=20.2;self.behavior.tick(self.state,self.options)
+  self.ui['emotes']['shown']=False
+  self.state.game_num_turns_in_play=8
+  for now in range(25,60):
+   self.clock=now;self.behavior.tick(self.state,self.options)
+  self.assertEqual(self.inputs.click.call_count,2)
 
  def observe_reply(self):
   self.options=replace(self.options,natural_reply_enabled=True,natural_emote_enabled=False)

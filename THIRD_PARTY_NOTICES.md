@@ -31,3 +31,9 @@
 ## 项目标志
 
 `assets/hearthbeat.svg` 及由其几何数据生成的 PNG/ICO 为本项目原创炉火/心跳图形，随项目 MIT 许可发布。它们不是炉石传说官方标志。
+
+## Local AI (v0.5.0)
+
+The optional simulator process uses [HearthMagician](https://github.com/RitianLuo/HearthMagician/tree/f3bb11d8887804ed30da43cd916811cb3b21f1dc), derived from HearthPilot, and FasterStone. The simulator and linked adapter are distributed under GNU AGPL v3. See the packaged HearthMagician-LICENSE, NOTICE, fasterstone-NOTICE and fasterstone-LICENSES. The desktop communicates with this separate process over standard input/output.
+
+The v0.5.0 changes add a public-state adapter, local inference protocol, action validation and end-turn reconsideration. Corresponding source and build steps are in the release source archive, including tools/NativeDecision.cs, tools/stage_native_engine.py and tools/provision_ai.py. The [ema1301 checkpoint](https://github.com/RitianLuo/HearthMagician/releases/tag/ladder-37.2.2) is verified separately. Python, PyTorch, NumPy and their dependencies retain their own licenses in the local_ai directory.

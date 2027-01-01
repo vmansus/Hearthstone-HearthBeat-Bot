@@ -20,6 +20,33 @@ class TransportTests(unittest.TestCase):
         logger.start()
         self.addCleanup(logger.stop)
 
+    def test_private_command_registration(self):
+        bot = Bot({"owner":11,"role":1}, queue.Queue())
+        bot.post = Mock(return_value=True)
+        bot.sync_menu()
+        calls=bot.post.call_args_list
+        self.assertEqual(calls[0].args,("setMyCommands",))
+        self.assertEqual(calls[0].kwargs["scope"],{"type":"chat","chat_id":11})
+        names={c["command"] for c in calls[0].kwargs["commands"]}
+        self.assertIn("logs",names)
+        self.assertTrue(names.isdisjoint({"photo","stop","settings","run"}))
+        bot.post.assert_called_with("setChatMenuButton",chat_id=11,menu_button={"type":"commands"})
+        bot.config.update(role=0)
+        bot.sync_menu()
+        bot.post.assert_any_call("deleteMyCommands",scope={"type":"chat","chat_id":11})
+
+    def test_command_routing(self):
+        bot=Bot({"owner":11,"role":1},queue.Queue())
+        bot.username="demo"
+        for cmd in ("/photo","/run","/settings","/stats@other"):
+            bot.receive({"message":message(11,cmd)})
+        self.assertTrue(bot.events.empty())
+        bot.receive({"message":message(11,"/stats@demo")})
+        self.assertEqual(bot.events.get_nowait()[1][2:4],("command","stats"))
+        bot.config.update(role=2)
+        bot.receive({"message":message(11,"/threshold@demo 15")})
+        self.assertEqual(bot.events.get_nowait()[1][2:4],("input","/threshold 15"))
+
     def test_only_owner_private(self):
         q = queue.Queue()
         bot = Bot({"owner":11},q)
@@ -175,6 +202,25 @@ class DesktopTests(unittest.TestCase):
 
     def key(self, action):
         return next(k for k,v in self.c.keys.items() if v[0]==action)
+
+    def test_every_menu_item_opens_without_executing(self):
+        from src.telegram_transport import command_menu
+        self.bot.config.update(photo=True)
+        self.app._start = Mock()
+        self.app._stop_now = Mock()
+        self.app._save = Mock()
+        for name in command_menu(self.bot.config):
+            with self.subTest(name=name):
+                self.bot.receive({"message":message(11,"/"+name)})
+                self.app.telegram.event(*self.bot.events.get_nowait()[1])
+                _,_,kind,(body,rows)=self.bot.out.get_nowait()
+                self.assertEqual(kind,"new")
+                self.assertTrue(body and rows)
+                if name=="run":
+                    self.assertIn("确认操作",body)
+        self.app._start.assert_not_called()
+        self.app._stop_now.assert_not_called()
+        self.app._save.assert_not_called()
 
     def test_once_only(self):
         self.app._start = Mock()

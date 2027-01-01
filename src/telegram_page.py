@@ -58,7 +58,7 @@ class TelegramPage:
             ttk.Button(actions, text=label, command=fn).pack(side="left", padx=3)
         ttk.Entry(body, textvariable=self.link, state="readonly").pack(fill="x", pady=4)
         ttk.Label(body, textvariable=self.status, style="CardMuted.TLabel", wraplength=570).pack(anchor="w")
-        outer, body = card(page, "通知偏好", "顶部「保存配置」可保存本页所有设置。夜间静音不影响紧急异常。", padding=12)
+        outer, body = card(page, "通知偏好", "段位变动仅通知升降级，不含星数和传说名次。夜间静音不影响紧急异常。", padding=12)
         outer.pack(fill="x", pady=10)
         grid = line()
         for i, (key, label) in enumerate(NOTICES.items()):
@@ -112,10 +112,13 @@ class TelegramPage:
                 self.show_connection(bot.username, saved=True)
             else:
                 self.status.set("已保存 · 等待连接")
-        elif enabled:
-            self.connect()
         else:
-            self.status.set("已保存 · 已关闭")
+            if bot and bot.config.get("owner") and not same_identity:
+                Bot(bot.config, queue.Queue()).schedule_menu(clear=True)
+            if enabled:
+                self.connect()
+            else:
+                self.status.set("已保存 · 已关闭")
 
     def connect(self):
         if not TOKEN.fullmatch(self.cfg.get("token", "")):
@@ -188,7 +191,7 @@ class TelegramPage:
         owner = self.cfg.get("owner")
         hint = "等待绑定"
         if owner:
-            mode = "私聊发送 /status 查看面板" if self.controller.role else "已关闭控制与查询"
+            mode = "私聊点「菜单」或发送 /status" if self.controller.role else "已关闭控制与查询"
             hint = f"已绑定 {owner} · {PERMISSIONS[self.controller.role]} · {mode}"
         prefix = "已保存 · " if saved else ""
         self.status.set(f"{prefix}已连接 @{username} · {hint}")
@@ -202,6 +205,7 @@ class TelegramPage:
             return
         trace("desktop",kind,elapsed,bot.events.qsize())
         if kind == "online":
+            bot.schedule_menu()
             self.show_connection(value)
             self.controller.connected()
         elif kind == "delivery_error":

@@ -1,0 +1,15 @@
+[{
+  "state": {
+    "is_my_turn":true, "is_end":false, "game_num_turns_in_play":7,
+    "my_total_mana":4, "my_last_mana":4, "oppo_hand_card_num":3,
+    "my_hero":{"entity_id":1,"card_id":"HERO_08","health":21,"armor":0,"zone_pos":0,"max_health":30,"attack":0,"immune":false,"frozen":false},
+    "oppo_hero":{"entity_id":2,"card_id":"HERO_09","health":6,"armor":0,"zone_pos":0,"max_health":30,"attack":0,"immune":false,"frozen":false},
+    "my_hand_cards":[{"entity_id":40,"card_id":"CORE_CS2_029","zone_pos":1,"current_cost":4,"cardtype":"SPELL"}],
+    "my_locations":[], "oppo_locations":[], "my_minions":[], "oppo_minions":[], "my_hero_power":null
+  },
+  "ui":{"option_id":18,"options":[
+    {"type":"END_TURN","entity_id":"0","error":"NONE","targets":[]},
+    {"type":"POWER","entity_id":"40","error":"NONE","targets":["1","2"]}
+  ]},
+  "box":{"status":2,"data":[{"actionName":"play_special","card":{"cardId":"CORE_CS2_029","position":1,"entityId":40},"opp-target-hero":true}]}
+}]

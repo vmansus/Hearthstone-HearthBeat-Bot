@@ -1,0 +1,125 @@
+import unittest
+from unittest.mock import Mock
+
+from src.box_component_data import BoxDataUnavailable
+from src.local_branches import BranchTargets
+from src.native_decision import NativePolicy, ability_plan, model_id
+
+
+class LocalBranches(unittest.TestCase):
+    def test_planned_target_and_transient_miss(self):
+        from src.flow.recommendation_flow import RecommendationFlow
+        from src.window_geometry import WindowUnavailable
+
+        state = Mock(is_my_turn=True, game_num_turns_in_play=21)
+        capture = Mock(uses_planned_choices=True)
+        clock = Mock(return_value=3)
+        flow = RecommendationFlow(
+            capture, None, None, lambda: (state, 1), None, None, None, clock=clock
+        )
+        p = Mock(
+            structured=True,
+            selections=["427"],
+            selection_step=1,
+            targets=["46"],
+            target_step=0,
+        )
+        flow.special_actions = Mock(pending=p)
+        miss = WindowUnavailable("虚拟鼠标未命中目标实体 5，未发送点击")
+        miss.input_sent = False
+        flow.special_actions.advance.side_effect = miss
+        self.assertEqual(
+            flow.run_player_turn_step().diagnostics, "client_animation_pending"
+        )
+        flow.run_player_turn_step()
+        flow.special_actions.advance.assert_called_once_with(state, None)
+        capture.capture.assert_not_called()
+        clock.return_value = 5
+        self.assertEqual(flow.run_player_turn_step().status, "retry")
+        p.target_step = 1
+        flow.special_actions.advance.side_effect = None
+        flow.run_player_turn_step()
+        capture.capture.assert_called_once()
+
+    def test_wrath(self):
+        r = BranchTargets()
+        for row in (
+            "id=60",
+            "option 1 entity=[id=171] error=NONE",
+            "subOption 0 entity=[id=172 cardId=EX1_154a] error=NONE",
+            "target 0 entity=[id=46] error=NONE",
+            "target 1 entity=[id=63] error=INVALID",
+            "subOption 1 entity=[id=173 cardId=EX1_154b] error=NONE",
+            "target 0 entity=[id=63] error=NONE",
+        ):
+            r.read(row)
+        ui = {
+            "option_id": 60,
+            "options": [
+                {
+                    "entity_id": "171",
+                    "error": "NONE",
+                    "subs": [{"entity_id": x, "error": "NONE"} for x in ("172", "173")],
+                }
+            ],
+        }
+        subs = r.enrich(ui)["options"][0]["subs"]
+        self.assertEqual([s["targets"] for s in subs], [["46"], ["63"]])
+        self.assertNotIn("targets", ui["options"][0]["subs"][0])
+        r.read("id=61")
+        with self.assertRaises(BoxDataUnavailable):
+            r.enrich(ui)
+        with self.assertRaises(BoxDataUnavailable):
+            r.enrich(dict(ui, option_id=61))
+
+    def test_activation(self):
+        req = {
+            "optionId": 103,
+            "own": {"hero": {"id": "1", "card": "A"}, "board": []},
+            "enemy": {
+                "hero": {"id": "2", "card": "B"},
+                "board": [{"id": "5", "card": "C"}],
+            },
+        }
+        src = {"card": {"entityId": "306"}}
+        branches = [{"entity_id": "310", "card_id": "BE_017t6", "targets": ["5"]}]
+        e = Mock()
+        e.request.side_effect = [
+            {"kind": "choice", "selected": [x]} for x in ("310", "5", "310", "2")
+        ]
+        plan = ability_plan(e, req, src, branches)
+        self.assertEqual(plan["subOption"]["cardId"], "BE_017t6")
+        self.assertEqual(plan["opp-target"]["entityId"], "5")
+        with self.assertRaisesRegex(ValueError, "ability_choice_mismatch"):
+            ability_plan(e, req, src, branches)
+
+    def test_recovery(self):
+        p = NativePolicy.__new__(NativePolicy)
+        p.engine = Mock()
+        p.pending = None
+        p.coverage = Mock()
+        p.coverage.inspect.return_value = set()
+        p.coverage.fallback.return_value = {"kind": "attack"}
+        p.engine.request.side_effect = ValueError(
+            "Exception: unmatched_legal_actions 608"
+        )
+        self.assertEqual(p.request({})["kind"], "attack")
+        error = ValueError("SerializationException: Invalid history facts snapshot. 33")
+        p.engine.request.side_effect = [error, {"kind": "play"}, error, error]
+        self.assertEqual(p.request({})["kind"], "play")
+        with self.assertRaises(ValueError):
+            p.request({})
+        self.assertEqual(p.engine.request.call_count, 5)
+        self.assertEqual(model_id("CS2_101t7"), "CS2_101t")
+
+    def test_partial_hand_not_end(self):
+        p = NativePolicy.__new__(NativePolicy)
+        p.pending = None
+        p.engine = Mock()
+        p.engine.request.return_value = {"kind": "end"}
+        p.coverage = Mock()
+        p.coverage.inspect.return_value = {"BAD"}
+        p.coverage.reduced_hand.return_value = {"hand": []}
+        p.coverage.fallback.return_value = {"kind": "play"}
+        self.assertEqual(p.request({"allowed": [{"kind": "play"}]})["kind"], "play")
+        self.assertIsNone(p.estimate)

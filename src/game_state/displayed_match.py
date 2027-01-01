@@ -47,6 +47,8 @@ class DisplayedMatchReader:
         self.step = None
         self.turn = 0
         self.finished = False
+        from src.local_branches import BranchTargets
+        self.branches = BranchTargets()
         self.option_id = None
 
     def snapshot(self, *, identity_only=False):
@@ -81,9 +83,10 @@ class DisplayedMatchReader:
                              self.revision, "identity_only" if identity_only else self._phase(), option_id=self.option_id)
 
     def _read_line(self, line):
-        option = re.search(r' GameState\.DebugPrintOptions\(\) - id=(\d+)', line)
-        if option:
-            self.option_id = int(option[1])
+        _, is_option, text = line.partition(" GameState.DebugPrintOptions() - ")
+        if is_option:
+            self.branches.read(text)
+            self.option_id = self.branches.packet
             return
         _, separator, payload = line.partition(" GameState.DebugPrintGame() - ")
         if separator:

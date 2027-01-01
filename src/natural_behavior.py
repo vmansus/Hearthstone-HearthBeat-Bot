@@ -4,6 +4,7 @@ import math
 import time
 
 FREQUENCIES={'low':(14.,26.),'medium':(8.,16.),'high':(5.,10.)}
+PROACTIVE_CHANCE={'low':.25,'medium':.45,'high':.70}
 EMOTE_TYPES={'hello':'GREETINGS','thanks':'THANKS','well_played':'WELL_PLAYED',
              'wow':'WOW','oops':'OOPS','threaten':'THREATEN'}
 
@@ -14,7 +15,9 @@ class NaturalBehavior:
         self.clock=clock;self.rng=rng or random.Random()
         self.generation=None;self.turn=None;self.phase=None
         self.next_at=0.;self.deadline=0.;self.turn_seen_at=0.;self.sent_emote=False
-        self.emote_attempted=False
+        self.proactive_at=None
+        self.last_proactive_turn=None
+        self.last_sent_at=None
         self.emote_count=0;self.next_emote_at=0.;self.next_reply_poll=0.
         self.emote_reason=None;self.emote_name=None;self.pending_reply=None
         from src.opponent_emotes import OpponentEmoteTracker
@@ -80,7 +83,8 @@ class NaturalBehavior:
         now=self.clock();generation=getattr(state,'game_generation',None)
         turn=getattr(state,'game_num_turns_in_play',0)
         if generation!=self.generation:
-            self.cancel();self.generation=generation;self.turn=None;self.sent_emote=False;self.emote_attempted=False
+            self.cancel();self.generation=generation;self.turn=None;self.sent_emote=False
+            self.proactive_at=self.last_proactive_turn=self.last_sent_at=None
             self.emote_count=0;self.next_emote_at=0.;self.next_reply_poll=0.;self.pending_reply=None
             from src.opponent_emotes import OpponentEmoteTracker
             self.opponent_emotes=OpponentEmoteTracker()
@@ -96,13 +100,27 @@ class NaturalBehavior:
             return
         if not options.natural_reply_enabled:self.pending_reply=None
         if self.pending_reply and now>=self.pending_reply['expires']:self.pending_reply=None
+        if self.last_sent_at is not None:
+            self.next_emote_at=max(self.next_emote_at,self.last_sent_at+options.natural_emote_interval_seconds)
+        if not options.natural_emote_enabled or self.pending_reply:
+            self.proactive_at=None
         if turn!=self.turn:
             self.turn=turn;self.turn_seen_at=now
             self.next_at=now+self.rng.uniform(*FREQUENCIES[options.natural_frequency])
+            # Roll once, never once per tick. Skip the next opponent turn
+            # after a proactive send and discard missed opportunities.
+            self.proactive_at=None
+            if (turn>2 and options.natural_emote_enabled and self.pending_reply is None
+                    and self.emote_count<options.natural_emote_max_per_game
+                    and (self.last_proactive_turn is None or turn>self.last_proactive_turn+2)
+                    and self.rng.random()<PROACTIVE_CHANCE[options.natural_frequency]):
+                self.proactive_at=now+self.rng.uniform(5.,24.)
         poll_due=now>=self.next_reply_poll
         reply_poll=options.natural_reply_enabled and self.emote_count<options.natural_emote_max_per_game and poll_due
         reply_due=self._reply_due(now) and poll_due
-        proactive_due=self.pending_reply is None and options.natural_emote_enabled and now>=self.next_emote_at and turn>2 and now-self.turn_seen_at>=1 and poll_due
+        proactive_due=self.proactive_at is not None and now>=self.proactive_at and poll_due
+        if proactive_due:
+            self.proactive_at=None
         budget=self.emote_count<options.natural_emote_max_per_game and now>=self.next_emote_at
         if now<self.next_at and self.phase!='emote' and not reply_poll and not (budget and (reply_due or proactive_due)):return
         geometry=self.window_reader();ui=self.reader.snapshot(0)
@@ -123,16 +141,25 @@ class NaturalBehavior:
                 # No emote was sent, so restore its unspent cooldown budget.
                 self._close_menu(geometry,ui);self.next_emote_at=now;return
             enabled=options.natural_reply_enabled if self.emote_reason=='reply' else options.natural_emote_enabled
-            if not enabled or self.emote_count>=options.natural_emote_max_per_game or now>=self.deadline or menu.get('blocked'):
+            if (not enabled or self.emote_count>=options.natural_emote_max_per_game
+                    or now>=self.deadline or menu.get('blocked')
+                    or (self.last_sent_at is not None
+                        and now-self.last_sent_at<options.natural_emote_interval_seconds)):
                 self._close_menu(geometry,ui);return
             if not menu.get('shown'):return
             choices=[b for b in menu.get('options',[]) if b.get('type')==EMOTE_TYPES[self.emote_name]]
             point=self._point(choices[0],geometry) if len(choices)==1 else None
             if point is None:self._close_menu(geometry,ui);return
             self.inputs.click(geometry.handle,point,'left');self.phase=None
-            print('自然表情已提交：'+self.emote_name+'（'+('回应对手' if self.emote_reason=='reply' else '主动互动')+'）',flush=True)
+            sent=self.clock()
+            interval='首次' if self.last_sent_at is None else f'间隔 {sent-self.last_sent_at:.1f} 秒'
+            self.last_sent_at=sent
             self.sent_emote=True;self.emote_count+=1
-            self.next_emote_at=now+options.natural_emote_interval_seconds
+            if self.emote_reason=='proactive':self.last_proactive_turn=turn
+            self.next_emote_at=sent+options.natural_emote_interval_seconds
+            reason='回应对手' if self.emote_reason=='reply' else '主动互动'
+            print(f'[{time.strftime("%H:%M:%S")} INFO] 自然表情已提交：{self.emote_name}（{reason}）'
+                  f' · 回合 {turn} · {self.emote_count}/{options.natural_emote_max_per_game} · {interval}',flush=True)
             return
         # A pre-existing menu belongs to another operation/user.
         if (ui.get('emotes') or {}).get('shown'):
@@ -143,7 +170,7 @@ class NaturalBehavior:
             point=self._point(ui.get('hero'),geometry)
             if point:
                 self.inputs.click(geometry.handle,point,'right')
-                self.emote_attempted=True;self.phase='emote';self.deadline=now+1.5
+                self.proactive_at=None;self.phase='emote';self.deadline=now+1.5
                 self.emote_reason='reply' if reply_due else 'proactive'
                 self.emote_name=self.pending_reply['emote'] if reply_due else options.natural_emote
                 if reply_due:self.pending_reply=None

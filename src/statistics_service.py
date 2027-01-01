@@ -106,9 +106,11 @@ class StatisticsService:
             for mode,rank in ranks.items():
                 self.store.update_rank(self.client_key,mode,rank['star_level'],rank.get('stars'),
                                        rank.get('legend_rank'),source='client_cache')
-        except Exception:
+        except Exception as exc:
             self.rank_failures+=1
             self.rank_retry_at=time.monotonic()+min(30,2**min(self.rank_failures,5))
+            if 'rank_cache_unavailable:get_Item' in str(exc) and self.rank_failures<3:
+                return False
             raise
         self.rank_failures=0;self.rank_retry_at=0.0;self.last_rank_match=key
         if getattr(self,'pending_rank_match',None)==key:self.pending_rank_match=None

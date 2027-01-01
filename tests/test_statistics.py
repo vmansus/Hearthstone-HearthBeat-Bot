@@ -82,6 +82,16 @@ class StatisticsTests(unittest.TestCase):
             self.assertFalse(service.poll_rank())
             run.assert_not_called()
 
+    def test_transient_medal_cache_waits_without_losing_match(self):
+        service=StatisticsService(self.root,self.root/'Hearthstone.exe','deck',database=self.database)
+        service.pending_rank_match='done'
+        with patch('src.client_rank_reader.read_ranks',side_effect=RuntimeError('rank_cache_unavailable:get_Item')):
+            for _ in range(2):
+                self.assertFalse(service.poll_rank())
+                self.assertEqual(service.pending_rank_match,'done')
+                service.rank_retry_at=0
+            with self.assertRaises(RuntimeError):service.poll_rank()
+
     def test_finished_game_rank_is_read_once_and_timeout_backs_off(self):
         service=StatisticsService(self.root,self.root/'Hearthstone.exe','deck',database=self.database)
         service.journal.current=NS(key='game',complete=True)

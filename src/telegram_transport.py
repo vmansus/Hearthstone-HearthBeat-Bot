@@ -18,6 +18,25 @@ TOKEN = re.compile(r"[0-9]{5,16}:[A-Za-z0-9_-]{30,100}")
 _diagnostics = logging.getLogger("hearthbeat.telegram.transport")
 _diagnostics.propagate = False
 _log_lock = threading.Lock()
+_menu_lock = threading.Lock()
+
+
+def command_menu(config):
+    role = config.get("role")
+    if not config.get("owner") or role not in (1, 2):
+        return {}
+    menu = {"status":"查看当前状态、战绩和控制按钮", "stats":"查看各卡组战绩",
+            "today":"查看今日战报", "logs":"查看近期事件"}
+    if config.get("photo"):
+        menu["photo"] = "获取绑定游戏窗口截图"
+    menu.update(watch="跟踪状态 5 分钟", unwatch="停止跟踪状态")
+    if role == 2:
+        menu.update(deck="选择模式与卡组", settings="打开控制与设置", threshold="设置投降阈值",
+                    schedule="设置定时时段", emotes="设置表情频率与回应延迟",
+                    run="开始自动对战（需确认）", stop_after="本局后停止（需确认）",
+                    stop="立即停止自动任务（需确认）")
+    menu.update(help="查看全部可用指令", menu="打开新的操作面板", start="重新打开机器人首页，不启动对战")
+    return menu
 
 
 def trace(stage, operation, elapsed=0, depth=0, error=None):
@@ -97,6 +116,43 @@ class Bot(threading.Thread):
         self.username = ""
         self.cooldown = 0
         self.next_recovery = 0
+        self.menu_started = False
+
+    def sync_menu(self, clear=False):
+        """Scoped to the bound private chat. Never occupy the polling lane."""
+        uid = self.config.get("owner")
+        if not uid:
+            return
+        scope = {"type":"chat", "chat_id":uid}
+        with _menu_lock:
+            try:
+                commands = {} if clear else command_menu(self.config)
+                if commands:
+                    self.post("setMyCommands", scope=scope, commands=[
+                        {"command":name, "description":label} for name,label in commands.items()])
+                    self.post("setChatMenuButton", chat_id=uid, menu_button={"type":"commands"})
+                else:
+                    self.post("deleteMyCommands", scope=scope)
+                    self.post("setChatMenuButton", chat_id=uid, menu_button={"type":"default"})
+                trace("registered" if commands else "removed", "commands")
+            finally:
+                self.disconnect()
+
+    def schedule_menu(self, clear=False):
+        if self.menu_started or not self.config.get("owner"):
+            return
+        self.menu_started = True
+        def register():
+            for delay in (0, 5, 30):
+                if self.stop.wait(max(delay, self.cooldown-time.monotonic())):
+                    return
+                try:
+                    self.sync_menu(clear)
+                    return
+                except Exception as exc:
+                    trace("failed","commands",error=exc)
+            self.menu_started = False
+        threading.Thread(target=register, daemon=True).start()
 
     def emit(self, kind, payload):
         if not self.stop.is_set():
@@ -281,13 +337,19 @@ class Bot(threading.Thread):
         if abs(time.time() - msg.get("date", 0)) > 60:
             return
         text = (msg.get("text") or "").strip()
-        if self.username and text.lower() in {cmd+"@"+self.username.lower() for cmd in ("/status","/menu","/start")}:
-            text = text.split("@",1)[0]
+        head, space, rest = text.partition(" ")
+        cmd, at, username = head.partition("@")
+        if at and (not self.username or username.lower()!=self.username.lower()):
+            return
+        text = cmd.lower()+space+rest
         if not self.config.get("owner") and text.startswith("/start "):
             self.emit("pair", (uid, text[7:]))
         elif uid == self.config.get("owner") and text in ("/start", "/status", "/menu"):
             trace("received","menu")
             self.emit("menu", None)
+        elif uid == self.config.get("owner") and text.startswith("/") and text[1:] in command_menu(self.config):
+            trace("received","command")
+            self.emit("command", text[1:])
         elif uid == self.config.get("owner") and re.fullmatch(r"/(?:threshold \d{1,3}|emotes \d{1,2} \d{1,3} \d{1,2}|schedule \d\d:\d\d \d\d:\d\d)", text):
             trace("received","input")
             self.emit("input", text)

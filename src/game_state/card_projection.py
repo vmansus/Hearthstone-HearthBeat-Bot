@@ -8,7 +8,7 @@ def project_card(entity, state, identity, factories):
     schemas = {
         'SPELL': {},
         'MINION': dict(_COMBAT, **_TARGETING, max_health='HEALTH', taunt='TAUNT', divine_shield='DIVINE_SHIELD',
-            windfury='WINDFURY', poisonous='POISONOUS', freeze='FREEZE', battlecry='BATTLECRY', spell_power='SPELLPOWER',
+            windfury='WINDFURY', poisonous='POISONOUS', life_steal='LIFESTEAL', freeze='FREEZE', battlecry='BATTLECRY', spell_power='SPELLPOWER',
             charge='CHARGE', rush='RUSH', attackable_by_rush='ATTACKABLE_BY_RUSH', dormant='DORMANT',
             untouchable='UNTOUCHABLE', num_turns_in_play='NUM_TURNS_IN_PLAY', num_attacks_this_turn='NUM_ATTACKS_THIS_TURN'),
         'HERO': dict(_COMBAT, **_TARGETING, max_health='HEALTH', armor='ARMOR', num_attacks_this_turn='NUM_ATTACKS_THIS_TURN'),

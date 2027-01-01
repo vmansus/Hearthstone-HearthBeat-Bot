@@ -2,12 +2,13 @@ param(
 [string]$GameManagedDir = '',
     [string]$ComponentsDir = '',
     [string]$ModelsDir = '',
+    [string]$LocalAiPython = '',
     [string]$RuntimeBundle = '',
     [string]$Name = 'HearthBeat-Bot',
     [switch]$UseExistingEnvironment
 )
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -eq 'true' -and ($RuntimeBundle -or $ComponentsDir -or $ModelsDir -or $GameManagedDir -or $UseExistingEnvironment)) {
+if ($env:GITHUB_ACTIONS -eq 'true' -and ($LocalAiPython -or $RuntimeBundle -or $ComponentsDir -or $ModelsDir -or $GameManagedDir -or $UseExistingEnvironment)) {
     throw 'Official CI builds must provision fresh dependencies/models and compile project components from source contracts.'
 }
 $taskRoot = Split-Path $PSScriptRoot -Parent
@@ -59,6 +60,14 @@ if ($RuntimeBundle) {
     & $taskPython -m PyInstaller --noconfirm --distpath $taskDesktop --workpath (Join-Path $taskBuild 'pyinstaller-desktop') EmberArk.spec
 }
 if ($LASTEXITCODE -ne 0) { throw 'Desktop runtime build failed.' }
+$aiTarget = Join-Path $taskDesktop 'EmberArk/_internal/local_ai'
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    & $taskPython tools/provision_ai.py $aiTarget
+    if ($LASTEXITCODE -ne 0) { throw 'Pinned local AI build failed.' }
+} elseif ($LocalAiPython) {
+    & $LocalAiPython tools/prepare_local_ai.py $aiTarget
+    if ($LASTEXITCODE -ne 0) { throw 'Local AI bundle failed verification.' }
+}
 $taskEntryOutput = Join-Path $taskDesktop 'EmberArk/entry'
 $taskSavedEpoch = $env:SOURCE_DATE_EPOCH
 try {

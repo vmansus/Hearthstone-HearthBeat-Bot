@@ -107,7 +107,8 @@ def action_text(payload):
     elif enemy:
         lines.append(f'目标是对方{_slot(enemy)}号位')
     elif friendly:
-        lines.append(f'目标是我方{_slot(friendly)}号位')
+        suffix='手牌' if friendly.get('zone')=='HAND' else ''
+        lines.append(f'目标是我方{_slot(friendly)}号位{suffix}')
     friendly_hero=action.get('target-hero') or action.get('targetHero')
     target_kinds=('hero_skill','play_special','play_minion','location_power','titan_power','launch_starship','common_action')
     if friendly_hero and kind in target_kinds:lines.append('目标是我方英雄')
@@ -118,7 +119,7 @@ def action_text(payload):
         if not isinstance(sub,dict) or not re.fullmatch(r'[A-Za-z0-9_]+',sub.get('cardId','')):
             raise BoxDataUnavailable('suboption_identity_missing')
         lines.append('子选项卡牌ID:'+sub['cardId'])
-    if kind == 'play_minion' and action.get('position'):
+    if kind in ('play_minion','play_location') and action.get('position'):
         side='对方' if action.get('using_disguised')==1 else '我方'
         lines.append(f"放置于{side}{action['position']}号位")
     return '\n'.join(lines)
