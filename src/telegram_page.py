@@ -34,6 +34,7 @@ class TelegramPage:
         self.link = tk.StringVar()
         self.flags = {}
         page = ttk.Frame(notebook, padding=(24, 8))
+        self.page = page
         notebook.add(page, text="远程控制")
         outer, body = card(page, "Telegram Bot", "向 @BotFather 创建个人机器人，每台电脑使用独立令牌。仅接受已绑定私聊。", padding=12)
         outer.pack(fill="x")
@@ -56,7 +57,7 @@ class TelegramPage:
             ttk.Button(actions, text=label, command=fn).pack(side="left", padx=3)
         ttk.Entry(body, textvariable=self.link, state="readonly").pack(fill="x", pady=4)
         ttk.Label(body, textvariable=self.status, style="CardMuted.TLabel", wraplength=570).pack(anchor="w")
-        outer, body = card(page, "通知偏好", "修改后点「保存并测试连接」。夜间静音不影响紧急异常。", padding=12)
+        outer, body = card(page, "通知偏好", "顶部「保存配置」可保存本页所有设置。夜间静音不影响紧急异常。", padding=12)
         outer.pack(fill="x", pady=10)
         grid = line()
         for i, (key, label) in enumerate(NOTICES.items()):
@@ -71,7 +72,7 @@ class TelegramPage:
             self.cfg["enabled"] = False
             self.persist()
 
-    def save(self):
+    def save(self, *, test=True):
         token = self.token.get().strip()
         if self.enabled.get() and not TOKEN.fullmatch(token):
             self.status.set("令牌格式无效，设置未应用")
@@ -80,21 +81,40 @@ class TelegramPage:
             self.cfg.pop("owner", None)
         self.cfg.update(token=token, role=PERMISSIONS.index(self.role.get()), enabled=self.enabled.get(),
                         name=self.name.get().strip()[:32] or "电脑", **{k:v.get() for k,v in self.flags.items()})
-        self.persist()
+        self.persist(retest=test)
 
-    def persist(self):
-        self.close()
+    def persist(self, *, retest=True):
+        bot = self.controller.bot
+        enabled = self.cfg.get("enabled")
+        # Never reuse a connection across identity or authorization changes.
+        same_identity = bool(enabled and bot and all(
+            self.cfg.get(k) == bot.config.get(k) for k in ("token", "owner")))
+        reuse = (not retest and same_identity and
+                 (not self.cfg.get("owner") or all(
+                     self.cfg.get(k) == bot.config.get(k) for k in ("role", "photo"))))
+        if not reuse:
+            self.close()
         if self.app.preview:
             return
         try:
             settings(self.cfg)
         except Exception:
+            if reuse:
+                self.close()
             self.status.set("无法保存本机凭据，本次连接已关闭，重启前请重试")
             return
-        if self.cfg.get("enabled"):
+        if reuse:
+            bot.config = dict(self.cfg)
+            if self.pending:
+                self.status.set(f"已保存 · 待确认账号 {self.pending}，请核对后点确认绑定")
+            elif self.controller.online:
+                self.show_connection(bot.username, saved=True)
+            else:
+                self.status.set("已保存 · 等待连接")
+        elif enabled:
             self.connect()
         else:
-            self.status.set("已关闭")
+            self.status.set("已保存 · 已关闭")
 
     def connect(self):
         if not TOKEN.fullmatch(self.cfg.get("token", "")):
@@ -143,16 +163,20 @@ class TelegramPage:
                         photo=self.flags["photo"].get())
         self.persist()
 
+    def show_connection(self, username, *, saved=False):
+        owner = self.cfg.get("owner")
+        hint = "等待绑定"
+        if owner:
+            mode = "私聊发送 /status 查看面板" if self.controller.role else "已关闭控制与查询"
+            hint = f"已绑定 {owner} · {PERMISSIONS[self.controller.role]} · {mode}"
+        prefix = "已保存 · " if saved else ""
+        self.status.set(f"{prefix}已连接 @{username} · {hint}")
+
     def event(self, bot, epoch, kind, value, sent):
         if bot is not self.controller.bot or epoch != bot.epoch or time.monotonic() - sent > 10:
             return
         if kind == "online":
-            owner = self.cfg.get("owner")
-            hint = "等待绑定"
-            if owner:
-                mode = "私聊发送 /status 查看面板" if self.controller.role else "已关闭控制与查询"
-                hint = f"已绑定 {owner} · {PERMISSIONS[self.controller.role]} · {mode}"
-            self.status.set(f"已连接 @{value} · {hint}")
+            self.show_connection(value)
             self.controller.connected()
         elif kind == "offline":
             self.status.set(value)

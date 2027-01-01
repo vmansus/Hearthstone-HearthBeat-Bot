@@ -267,3 +267,61 @@ class DesktopTests(unittest.TestCase):
         page.token.set("changed")
         page.approve()
         self.assertFalse(page.cfg.get("owner"))
+
+    def test_header_save_applies_remote_role_without_saving_game_edits(self):
+        page = self.app.telegram
+        self.app.notebook.select(page.page)
+        self.app._save = Mock()
+        self.app.preview = False
+        self.bot.config.update(role=1,token="123456:"+"x"*35)
+        page.cfg.update(self.bot.config)
+        page.enabled.set(True)
+        page.token.set(self.bot.config["token"])
+        page.role.set("完整控制")
+        page.flags["photo"].set(True)
+        with patch("src.telegram_page.settings") as persist, patch.object(Bot,"start"):
+            self.app.save_button.invoke()
+        self.assertEqual(2,persist.call_args.args[0]["role"])
+        self.assertTrue(self.c.bot.config["photo"])
+        self.assertEqual(11,self.c.bot.config["owner"])
+        self.assertEqual(2,self.c.role)
+        self.app._save.assert_not_called()
+        self.app.notebook.select(1)
+        self.app.save_button.invoke()
+        self.app._save.assert_called_once_with()
+
+    def test_header_notification_save_keeps_panel_and_pairing(self):
+        page = self.app.telegram
+        self.app.notebook.select(page.page)
+        self.app.preview = False
+        self.bot.config.update(token="123456:"+"y"*35,photo=False)
+        page.cfg.update(self.bot.config)
+        page.enabled.set(True)
+        page.token.set(self.bot.config["token"])
+        page.role.set("完整控制")
+        page.flags["daily"].set(False)
+        key = self.key("view")
+        with patch("src.telegram_page.settings"), patch.object(Bot,"start") as start:
+            self.app.save_button.invoke()
+            self.assertIn(key,self.c.keys)
+            self.assertFalse(self.bot.config["daily"])
+            self.bot.config.pop("owner")
+            page.cfg.pop("owner")
+            page.pending = 42
+            page.role.set("只读查询")
+            self.app.save_button.invoke()
+            self.assertEqual(page.pending,42)
+            start.assert_not_called()
+            page.save()
+            start.assert_called_once()
+
+    def test_invalid_token_does_not_save_from_header(self):
+        page = self.app.telegram
+        self.app.notebook.select(page.page)
+        self.app.preview = False
+        page.enabled.set(True)
+        page.token.set("bad")
+        with patch("src.telegram_page.settings") as persist:
+            self.app.save_button.invoke()
+        persist.assert_not_called()
+        self.assertIn("令牌格式无效",page.status.get())
