@@ -343,7 +343,7 @@ class Controller:
         def command(label):
             return button(label,"confirm",label)
         if page == "home":
-            body = a.status.get()+"\n计划  "+self.selection()
+            body = a.status.get()+" · "+("完整控制" if full else "只读查询")+"\n计划  "+self.selection()
             if a.process and self.plan and self.plan != self.selection():
                 body += "\n当前任务  "+self.plan
             if a.process:

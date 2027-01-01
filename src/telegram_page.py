@@ -120,6 +120,9 @@ class TelegramPage:
 
     def begin(self):
         bot = self.controller.bot
+        if self.token.get().strip() != self.cfg.get("token", ""):
+            self.status.set("令牌已改变，请先保存并测试连接")
+            return
         if not bot or not bot.username or self.cfg.get("owner"):
             self.status.set("请先连接机器人并解除已有绑定")
             return
@@ -133,7 +136,11 @@ class TelegramPage:
         if not self.pending or time.monotonic() >= self.deadline:
             self.status.set("没有有效申请，请重新生成链接")
             return
-        self.cfg["owner"] = self.pending
+        if self.token.get().strip() != self.cfg.get("token", ""):
+            self.status.set("令牌已改变，请保存并测试连接后重新配对")
+            return
+        self.cfg.update(owner=self.pending, role=PERMISSIONS.index(self.role.get()),
+                        photo=self.flags["photo"].get())
         self.persist()
 
     def event(self, bot, epoch, kind, value, sent):
@@ -144,7 +151,7 @@ class TelegramPage:
             hint = "等待绑定"
             if owner:
                 mode = "私聊发送 /status 查看面板" if self.controller.role else "仅通知"
-                hint = f"已绑定 {owner} · {mode}"
+                hint = f"已绑定 {owner} · {PERMISSIONS[self.controller.role]} · {mode}"
             self.status.set(f"已连接 @{value} · {hint}")
             self.controller.connected()
         elif kind == "offline":
@@ -157,6 +164,6 @@ class TelegramPage:
                 self.secret = ""
                 self.link.set("")
                 self.pending = uid
-                self.status.set(f"请核对申请人的 Telegram 数字 ID {uid}，确认是本人后点确认绑定。")
+                self.status.set(f"请核对申请人的 Telegram 数字 ID {uid}，确认绑定将同时保存所选权限和截图授权。")
         else:
             self.controller.handle(kind, value)
