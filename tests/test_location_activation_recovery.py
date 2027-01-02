@@ -24,6 +24,35 @@ class LocationActivationRecoveryTests(unittest.TestCase):
   frame=NS(frame_id='1',payload=dict(status=2,optionId=10,choiceId=-1,data=[action]))
   self.assertTrue(self.flow.handles(frame));self.flow.start(frame,self.state)
  def advance(self):return self.flow.advance(self.state)
+ def spell(self,cid='BE_854',side='opp-target-hero'):
+  self.source.update(card_id=cid,zone='HAND',card_type='SPELL')
+  self.ui.update(hand=[self.source],board=[self.target] if side=='target' else [],
+                 hero=self.target if side=='target-hero' else None,enemy_hero=self.target if side=='opp-target-hero' else None)
+  action={'actionName':'play_special','card':{'cardId':cid,'entityId':'loc'},side:{'entityId':'target','cardId':'ALLY'}}
+  self.frame=NS(frame_id='spell',payload=dict(status=2,optionId=10,choiceId=-1,data=[action]))
+  self.flow.start(self.frame,self.state)
+ def test_missed_spell_click_revalidates_and_recovers(self):
+  for cid,side in [('BE_854','opp-target-hero'),('TIME_702','opp-target-hero'),('EDR_848','target-hero'),('DREAM_05','target')]:
+   with self.subTest(cid=cid):
+    self.setUp();self.spell(cid,side)
+    self.now=1.3;self.advance()
+    self.assertEqual(self.click.message_input.click.call_count,2)
+    self.ui.update(target_mode=True,selected_source='loc');self.target['target_legal']=True
+    self.advance();self.advance()
+    self.assertEqual(self.click.message_input.click.call_count,3)
+ def test_missed_spell_retry_is_bounded_and_late_arrow_resumes(self):
+  self.spell()
+  for self.now in (1.3,4,7,9,15):self.advance()
+  self.assertEqual(self.click.message_input.click.call_count,3)
+  self.assertIsNone(self.flow.pending)
+  self.ui.update(target_mode=True,selected_source='loc');self.target['target_legal']=True
+  self.flow.start(self.frame,self.state);self.advance()
+  self.assertEqual(self.click.message_input.click.call_count,4)
+ def test_changed_or_selected_spell_is_not_replayed(self):
+  for change in [lambda:self.ui.update(selected_source='loc'),lambda:self.ui.update(option_id=11),
+                 lambda:self.ui.update(game_busy=True),lambda:self.ui['options'][0].update(targets=[])]:
+   self.setUp();self.spell();change();self.now=2;self.advance()
+   self.assertEqual(self.click.message_input.click.call_count,1)
  def test_no_target_location_uses_server_confirmation_and_one_retry(self):
   self.source['card_id']='BE_251';self.start()
   self.now=.9;self.advance();self.assertEqual(self.click.message_input.click.call_count,1)

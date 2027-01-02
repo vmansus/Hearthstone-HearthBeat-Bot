@@ -56,6 +56,7 @@ class PendingInteraction(PendingSpecial):
  packet_sequence: object = None
  expected_choices: set = field(default_factory=set)
  location_retries: int = 0
+ spell_retries: int = 0
 
 class StructuredInteraction:
  def __init__(self,owner):self.owner=owner
@@ -91,7 +92,21 @@ class StructuredInteraction:
   if frame.payload.get('optionId')!=ui.get('option_id'):return 'waiting_box_option'
   key=json.dumps([getattr(state,'game_generation',None),getattr(state,'timeline_generation',0),state.game_num_turns_in_play,frame.payload,a],sort_keys=True,ensure_ascii=False)
   if key in o.completed:return 'waiting_recommendation_update'
-  if key in o.blocked:return 'special_action_blocked:'+o.blocked[key]
+  if key in o.blocked:
+   # A delayed targeting arrow can still complete this exact interaction.
+   # Do not clear the block for an idle screen or replay the source.
+   late=getattr(o,'late_spell',None)
+   if not (late and late.key==key and ui.get('target_mode')
+           and ui.get('selected_source')==late.source['entity_id']
+           and not (ui.get('choice') or {}).get('shown')
+           and any(c.get('entity_id')==late.targets[0] and c.get('target_legal') is True
+                   for c in all_sources(ui)+ui.get('enemy_board',[])+[ui.get('enemy_hero') or {}])):
+    return 'special_action_blocked:'+o.blocked[key]
+   o.late_spell=None
+   late.last_progress=o.clock()
+   o.pending=late
+   o.record('late_spell_arrow',late,option_id=ui['option_id'])
+   return 'waiting_result'
   kind=a['actionName'];pool=ui.get('hand',[]) if kind in PLAYS else ([ui.get('power')] if kind=='hero_skill' else ui.get('board',[]))
   if kind=='common_action':pool=list(ui.get('hand',[]))+list(ui.get('board',[]))
   legal={v.get('entity_id') for v in ui.get('options',[]) if v.get('error')=='NONE'}
@@ -266,6 +281,30 @@ class StructuredInteraction:
    return 'client_animation_pending'
   if hasattr(p,'_pause_since'):
    p.last_progress+=o.clock()-p._pause_since;del p._pause_since
+  # A submitted source click is not evidence that the client picked it up.
+  # Retry only an unchanged, single-target hand spell on an idle client.
+  if (p.phase=='source_selected' and p.action['actionName']=='play_special'
+      and len(p.targets)==1 and not p.selections and not p.target_step
+      and not p.cast_sent and not p.awaiting_target and not p.source_left
+      and not choice.get('shown') and not ui.get('pending_choice_target')
+      and not ui.get('target_mode') and not ui.get('held_card')
+      and ui.get('selected_source') in (None,'',0,'0')
+      and ui.get('option_id')==p.before.get('option_id')
+      and ui.get('input_enabled') is True and ui.get('game_busy') is False
+      and p.spell_retries<2 and o.clock()-p.last_progress >= 1.25*(1+p.spell_retries)):
+   src=p.source['entity_id']
+   sources=[c for c in ui.get('hand',[]) if c.get('entity_id')==src
+            and c.get('card_id')==p.source.get('card_id') and c.get('active') is True
+            and c.get('position')==p.source.get('position')]
+   legal=any(v.get('entity_id')==src and v.get('error')=='NONE'
+             and not v.get('subs') and p.targets[0] in (v.get('targets') or [])
+             for v in ui.get('options',[]))
+   if len(sources)==1 and legal and self._targets(p.action,ui,sources[0])==p.targets:
+    p.spell_retries+=1
+    p.last_progress=o.clock()
+    o.record('spell_source_retry',p,attempt=p.spell_retries,option_id=ui['option_id'])
+    o.press(p,geometry,sources[0],'source_selected')
+    return 'waiting_result'
   # Revalidate a missed location activation once. Never replay a target or an
   # activation whose options, cooldown or selection state already changed.
   if (p.action['actionName']=='location_power' and p.phase=='source_selected'
@@ -285,7 +324,16 @@ class StructuredInteraction:
     o.record('location_source_retry',p,reason='unchanged_legal_location',option_id=ui.get('option_id'))
     o.press(p,geometry,sources[0],'source_selected')
     p.last_progress=o.clock();return 'waiting_result'
-  if o.clock()-p.last_progress>10:
+  # Process a late arrow before timing out. Never resend an accepted target.
+  late_arrow=(p.phase=='source_selected' and p.target_step==0 and p.targets
+              and ui.get('target_mode') and ui.get('selected_source')==p.source['entity_id']
+              and ui.get('option_id')==p.before.get('option_id') and not choice.get('shown'))
+  if o.clock()-p.last_progress>10 and not late_arrow:
+   if (p.phase=='source_selected' and p.action['actionName']=='play_special'
+       and len(p.targets)==1 and not p.target_step and not p.selections):
+    o.late_spell=p
+    o.record('spell_source_timeout',p,held=held_source.get('entity_id'),selected=ui.get('selected_source'),
+             target_mode=ui.get('target_mode'),option_id=ui.get('option_id'),retries=p.spell_retries)
    o.blocked[p.key]='unconfirmed_interaction';o.record('unconfirmed',p,phase=p.phase);o.pending=None;return 'special_action_blocked:unconfirmed_interaction'
   selected_skill_target=(choice.get('suboption') and ui.get('target_mode')
       and ui.get('response_mode') in ('OPTION_TARGET','OPTION_REVERSE_TARGET')
@@ -296,6 +344,9 @@ class StructuredInteraction:
    return self._choice(p,geometry,ui)
   if p.choice_sent is not None:p.choice_sent=None;p.last_progress=o.clock()
   if ui.get('target_mode') or ui.get('pending_choice_target'):
+   if p.action['actionName']=='play_special' and not p.selections:
+    if ui.get('selected_source') not in (None,'','0',0,p.source['entity_id']):return 'waiting_result'
+    if ui.get('option_id')!=p.before.get('option_id'):return 'waiting_result'
    if p.target_step>=len(p.targets):return 'waiting_box_option'
    # Wait for an observed target transition before sending the next arrow.
    legal_targets=tuple(sorted(c['entity_id'] for c in all_sources(ui)+ui.get('enemy_board',[]) if c.get('target_legal') is True))
