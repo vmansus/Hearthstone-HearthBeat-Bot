@@ -119,6 +119,13 @@ class SpecialActionFlow:
         self.journal=Path(journal) if journal else None;self.clock=clock
         self.pending=None;self.completed=set();self.blocked={};self.events=[]
 
+    def _diagnostic_error(self, error):
+        # An optional disk trace must never cause an action to be replayed.
+        if not getattr(self,'_trace_warning',False):
+            self._trace_warning=True
+            import logging
+            logging.getLogger(__name__).warning('无法保存交互诊断，继续执行当前动作 (%s)',type(error).__name__)
+
     def record(self,event,pending,**details):
         pid=getattr(self.reader,'pid',None)
         value=dict(at=time.time(),event=event,action=pending.action['actionName'],key=pending.key,
@@ -127,8 +134,11 @@ class SpecialActionFlow:
                    validation_origin=pending.action.get('_validation_origin','box_recommendation'),**details)
         self.events.append(value)
         if self.journal:
-            self.journal.parent.mkdir(parents=True,exist_ok=True)
-            with self.journal.open('a',encoding='utf8') as stream:stream.write(json.dumps(value,ensure_ascii=False)+'\n')
+            try:
+                self.journal.parent.mkdir(parents=True,exist_ok=True)
+                with self.journal.open('a',encoding='utf8') as stream:stream.write(json.dumps(value,ensure_ascii=False)+'\n')
+            except OSError as error:
+                self._diagnostic_error(error)
 
     @staticmethod
     def handles(frame):
@@ -162,7 +172,11 @@ class SpecialActionFlow:
         if self.journal and self.clock()-getattr(self,'_debug_at',-10)>.5:
             from src.component_packet_store import PacketPublisher
             if not hasattr(self,'_debug_writer'):self._debug_writer=PacketPublisher(self.journal.parent/'special-ui-latest.json')
-            self._debug_writer.publish(dict(at=time.time(),ui=ui));self._debug_at=self.clock()
+            self._debug_at=self.clock()
+            try:
+                self._debug_writer.publish(dict(at=time.time(),ui=ui))
+            except OSError as error:
+                self._diagnostic_error(error)
         return geometry,ui
 
     def press(self,pending,geometry,card,next_phase):

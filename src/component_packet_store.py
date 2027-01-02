@@ -66,7 +66,12 @@ class PacketPublisher:
             return True
         temp = self.path.with_suffix('.tmp')
         try:
-            temp.write_text(self.pending, encoding='utf8')
+            try:
+                temp.write_text(self.pending, encoding='utf8')
+            except FileNotFoundError:
+                # Fresh installs and updates deliberately omit runtime data.
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                temp.write_text(self.pending, encoding='utf8')
             replace_packet(temp, self.path)
         except OSError as exc:
             # Retry on the collector tick; do not drop the recommendation or

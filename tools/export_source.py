@@ -5,7 +5,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 ROOT_FILES={'local_lab.py','tests/decision_sample.fixture','tools/NativeDecision.cs',
-    'tools/stage_native_engine.py','tools/prepare_local_ai.py','tools/provision_ai.py','desktop_app.py','main.py','FSM_action.py','click.py','get_screen.py',
+    'tools/build_delta.py','tools/stage_native_engine.py','tools/prepare_local_ai.py','tools/provision_ai.py','desktop_app.py','main.py','FSM_action.py','click.py','get_screen.py',
     'log_op.py','log_state.py','power_log.py','print_info.py','json_op.py',
     'strategy.py','strategy_entity.py','manual_controller.py','web_ui.py',
     'requirements.txt','requirements-dev.txt','requirements-lock.txt','README.md','LICENSE','THIRD_PARTY_NOTICES.md',

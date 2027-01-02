@@ -17,12 +17,13 @@ from tools.build_update_index import build
 
 
 class Fixture:
-    def __init__(self,root,changed=True):
+    def __init__(self,root,changed=True,extra=0):
         self.root=Path(root);self.old=self.root/'running/EmberArk';self.old.mkdir(parents=True)
         self.data=self.root/'data';self.output=self.root/'assets';self.version='0.3.0-rc10'
         self.files={'EmberArk/EmberArk.exe':b'new-gui','EmberArk/EmberArkWorker.exe':b'worker',
             'EmberArk/cards.json':b'{}','EmberArk/_internal/runtime.dll':b'runtime'*100,
             'EmberArk/ocr_models/model.pdmodel':b'model'*100,'EmberArk/empty':b''}
+        self.files.update({f'EmberArk/test/{i}.txt':b'new' for i in range(extra)})
         archive=self.root/'payload.zip'
         with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as zipped:
             for name,content in self.files.items():
@@ -60,6 +61,76 @@ class Fixture:
 
 
 class FileUpdateTests(unittest.TestCase):
+    def prepare_delta(self,f,corrupt=False):
+        from tools.build_delta import build_delta
+        old=copy.deepcopy(f.index)
+        old['version']='0.3.0-rc9'
+        for entry in old['files']:
+            path=f.old/Path(*entry['path'].split('/')[1:])
+            entry['sha256']=digest(path)
+        asset=build_delta(f.output,old,f.index)
+        raw=asset.read_bytes()
+        f.outer['files'][asset.name]=digest(asset)
+        f.outer['sizes'][asset.name]=len(raw)
+        service,release=f.service()
+        regular=service.transport.open.side_effect
+        def download(url):
+            if url==f.base+asset.name:
+                return io.BytesIO(raw[:-1] if corrupt else raw)
+            return regular(url)
+        service.transport.open.side_effect=download
+        return service,release,asset
+
+    def test_300_changes_one_transfer_or_no_legacy_ranges(self):
+        with tempfile.TemporaryDirectory() as folder:
+            f=Fixture(folder,changed=False,extra=300)
+            for path in (f.old/'test').iterdir():
+                path.write_bytes(b'old')
+            service,release=f.service()
+            with patch.object(service,'prepare_full',return_value='full') as full:
+                self.assertEqual(service.prepare(release),'full')
+                full.assert_called_once()
+            self.assertEqual(f.requests,[])
+            service,release,asset=self.prepare_delta(f)
+            with patch('src.app_updates.verify_prepared_gui'):
+                result=service.prepare(release)
+            self.assertEqual(result['transfer']['downloaded_files'],300)
+            self.assertEqual(result['transfer']['reused_files'],6)
+            self.assertEqual([c.args[0] for c in service.transport.open.call_args_list].count(f.base+asset.name),1)
+            self.assertEqual(f.requests,[])
+
+    def test_one_delta_for_noncontiguous_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            f=Fixture(folder)
+            (f.old/'cards.json').write_bytes(b'old')
+            (f.old/'empty').write_bytes(b'old')
+            service,release,asset=self.prepare_delta(f)
+            with zipfile.ZipFile(asset) as archive:
+                self.assertEqual(set(archive.namelist()),{'EmberArk/EmberArk.exe','EmberArk/cards.json','EmberArk/empty'})
+            progress=[]
+            with patch('src.app_updates.verify_prepared_gui'):
+                result=service.prepare(release,progress.append)
+                self.assertEqual(result['transfer']['downloaded_files'],3)
+                self.assertEqual(result['transfer']['reused_files'],3)
+                validate_staged(f.data,result)
+                service.prepare(release)
+            self.assertEqual(progress,sorted(progress))
+            self.assertEqual(progress[-1],100)
+            self.assertEqual([c.args[0] for c in service.transport.open.call_args_list].count(f.base+asset.name),1)
+            self.assertEqual(f.requests,[])
+
+    def test_invalid_patch_or_wrong_base_falls_back_only_once(self):
+        for corrupt in (True,False):
+            with self.subTest(corrupt=corrupt),tempfile.TemporaryDirectory() as folder:
+                f=Fixture(folder)
+                service,release,_=self.prepare_delta(f,corrupt)
+                if not corrupt:(f.old/'cards.json').write_bytes(b'bad')
+                with patch.object(service,'prepare_full',return_value='full') as full:
+                    self.assertEqual(service.prepare(release),'full')
+                    full.assert_called_once()
+                self.assertFalse(f.requests)
+                self.assertFalse(list(f.data.rglob('.delta-staging-*')))
+
     def test_only_changed_member_downloaded_and_source_never_modified(self):
         with tempfile.TemporaryDirectory() as folder:
             f=Fixture(folder);before={p.relative_to(f.old):digest(p) for p in f.old.rglob('*') if p.is_file()}

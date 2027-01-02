@@ -63,8 +63,8 @@ class DesktopUpdates:
         self.status.set('正在后台下载 ' + self.release.version + '…')
         last = [-1]
         def progress(percent):
-            # At most eleven UI notifications per download.
-            rounded = percent // 10 * 10
+            # Coalesce repeated samples without hiding an entire 10% interval.
+            rounded = int(percent)
             if rounded != last[0]:
                 last[0] = rounded
                 self.app.events.put(('update', ('progress', rounded, None)))
