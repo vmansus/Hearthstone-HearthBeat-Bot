@@ -190,6 +190,22 @@ class TestLivePolicy(unittest.TestCase):
         self.cap.policy.decide_frame = Mock(wraps=self.cap.policy.decide_frame)
         return self.cap.policy.decide_frame
 
+    def test_rule_origin_suppresses_only_duplicate_log(self):
+        from unittest.mock import patch
+        self.native_stub()
+        self.cap.policy.decision_source = "本地规则（非模型）"
+        with patch("builtins.print") as output:
+            self.cap.capture()
+            self.cap.last = None
+            self.cap.capture()
+            output.assert_called_once()
+            self.assertEqual(output.call_args.args[0],"本地规则（非模型）")
+            self.cap.last = None
+            self.cap.policy.decision_source = "ema1301"
+            self.cap.capture()
+            self.assertEqual(output.call_count,2)
+            self.assertEqual(output.call_args.args[0],"ema1301")
+
     def test_transformation_refreshes_both_inputs_before_model(self):
         decide = self.native_stub()
         self.s.my_minions = [SimpleNamespace(entity_id=167, card_id="CS2_tk1")]

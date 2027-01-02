@@ -496,6 +496,7 @@ class NativePolicy:
 
     def request(self, request):
         self.estimate = None
+        self.decision_source = "ema1301"
         if (
             self.rate_enabled
             and self.rate_enabled()
@@ -515,6 +516,7 @@ class NativePolicy:
         key = json.dumps(cache_input, sort_keys=True, allow_nan=False)
         if self.pending and self.pending[0] == key:
             self.estimate = getattr(self, "_cached_estimate", None)
+            self.decision_source = getattr(self, "_cached_source", "ema1301")
             return self.pending[1]
         self.pending = None
         failure = getattr(self, "opening_failure", None)
@@ -537,9 +539,21 @@ class NativePolicy:
         )
         if cenarius:
             missing = set()
+        def fallback(cards, preferred=None):
+            self.decision_source = "本地规则（非模型）"
+            result = (coverage.fallback(request, cards, preferred)
+                      if preferred else coverage.fallback(request, cards))
+            if request.get("matchId") and request.get("optionId") and not (
+                request.get("offers") or request.get("mulligan") or request.get("observe")
+            ):
+                self.pending = (key, result)
+                self._cached_estimate = None
+                self._cached_source = self.decision_source
+            return result
+
         reduced = coverage.reduced_hand(request, missing) if missing else None
         if missing and not reduced:
-            return coverage.fallback(request, missing)
+            return fallback(missing)
         try:
             try:
                 result = self.engine.request(reduced or request)
@@ -560,31 +574,40 @@ class NativePolicy:
                 reason.startswith(("unmatched_legal_actions", "no_matching_actions"))
                 or (reduced and reason.startswith("KeyNotFoundException:"))
             ):
-                return coverage.fallback(request, missing)
+                return fallback(missing)
             if coverage and str(exc).startswith("KeyNotFoundException:"):
                 import re
 
                 found = re.search(r"key '([A-Za-z0-9_]+)'", str(exc))
                 if found and (request.get("offers") or found[1] in coverage.checked):
-                    return coverage.fallback(request, {found[1]})
+                    return fallback({found[1]})
             # Avoid repeatedly constructing the same invalid opening on every frame.
             if (request.get("mulligan") and "opening_size_mismatch" in str(exc)) or str(
                 exc
             ).startswith("KeyNotFoundException:"):
                 self.opening_failure = (key, time.monotonic() + 1.0, str(exc))
             raise
+        if reduced and result.get("kind") == "attack":
+            # A reduced-hand search cannot see attack buffs. Check before
+            # spending the one attack that could benefit from the effect.
+            from src.historical_choices import choose
+            option = choose(request, missing, coverage.cards)
+            if option and option.get("choose") in {
+                "YOG_529a", "SW_422b", "JAM_027a", "EX1_160b", "EX1_573a"
+            }:
+                return fallback(missing, option)
         info = result.get("diagnostics", result)
         if cenarius and info.get("choiceMode") == "generic":
             # No suspended battlecry after a cold import. Generic discovery
             # adds a card to hand, which is not this effect.
-            return coverage.fallback(request, tokens)
+            return fallback(tokens)
         if (
             coverage
             and result.get("kind") == "end"
             and (reduced or info.get("unmatched"))
             and any(m["kind"] != "end" for m in request.get("allowed", []))
         ):
-            return coverage.fallback(request, missing)
+            return fallback(missing)
         if request.get("includeRate"):
             valid = (
                 not missing
@@ -609,6 +632,7 @@ class NativePolicy:
         ):
             self.pending = (key, result)
             self._cached_estimate = self.estimate
+            self._cached_source = self.decision_source
         return result
 
     def observe_frame(self, state):

@@ -206,6 +206,9 @@ class CardCoverage:
                     if row["supported"]
                     else "未实现"
                 )
+                from src.historical_choices import PAIRS, parent
+                if not row["supported"] and parent(k) in PAIRS:
+                    status = "缺失，已启用本地抉择规则"
                 print(
                     f"卡牌兼容性 · {name} ({k}) · 模拟器{status} · 模型词表"
                     + ("已收录" if row["known"] else "未收录"),
@@ -241,7 +244,7 @@ class CardCoverage:
             request, hand=[c for c in hand if c["id"] not in excluded], allowed=allowed
         )
 
-    def fallback(self, request, missing):
+    def fallback(self, request, missing, preferred=None):
         if request.get("observe"):
             return {"ignored": True}
         offers = request.get("offers") or []
@@ -297,7 +300,11 @@ class CardCoverage:
                     return 5
                 return 6 if kind == "end" else 7
 
-            best = min(allowed, key=priority, default=None)
+            from src.historical_choices import choose
+
+            best = preferred or choose(request, missing, self.cards)
+            if best not in allowed:
+                best = min(allowed, key=priority, default=None)
             if best is None or priority(best) == 7:
                 from src.box_component_data import BoxDataUnavailable
 
@@ -312,8 +319,8 @@ class CardCoverage:
         if not self.report["fallbacks"] or self.report["fallbacks"][-1] != record:
             self.report["fallbacks"] = self.report["fallbacks"][-49:] + [record]
             self.save()
-            LOG.warning(
-                "模拟器无法覆盖当前动作 %s，使用客户端合法动作 %s（非模型决策）",
+            LOG.debug(
+                "规则决策，未覆盖卡牌 %s，选择 %s",
                 sorted(missing),
                 result,
             )

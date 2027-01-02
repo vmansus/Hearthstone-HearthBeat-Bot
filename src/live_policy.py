@@ -332,6 +332,7 @@ class LiveCapture:
         self.matches = matches
         self.path = Path(runtime) / "local-policy.json"
         self.last = None
+        self.last_log = None
         self.match = None
         self.lookup = None
         self.single_game = True
@@ -605,16 +606,15 @@ class LiveCapture:
                     )
                 raise BoxDataUnavailable("local_model_error") from exc
             self.last = (digest, result)
-            print(
-                "ema1301",
-                match.phase,
-                match.turn,
-                ui.get("option_id"),
-                result,
-                round(1000 * (time.monotonic() - started)),
-                "ms",
-                flush=True,
-            )
+            source = getattr(self.policy, "decision_source", "ema1301")
+            if not isinstance(source, str):
+                source = "ema1301"
+            signature = (match.match_id, match.phase, match.turn, ui.get("option_id"),
+                         choice.get("id"), source, json.dumps(result, sort_keys=True))
+            if signature != self.last_log:
+                self.last_log = signature
+                print(source, match.phase, match.turn, ui.get("option_id"), result,
+                      round(1000 * (time.monotonic() - started)), "ms", flush=True)
         payload = {
             "status": 2,
             "data": [self.last[1]],
