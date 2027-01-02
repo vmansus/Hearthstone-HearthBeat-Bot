@@ -31,6 +31,32 @@ class LiveSpecialFlowTests(unittest.TestCase):
         self.flow=SpecialActionFlow(self.reader,self.clicks,lambda:self.geometry,clock=lambda:self.clock)
         self.state=NS(is_my_turn=True,is_end=False,game_generation=1,game_num_turns_in_play=4)
 
+    def test_first_snapshot_before_journal_and_after_directory_loss(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            self.flow.journal=Path(root)/'runtime'/'events.jsonl'
+            trace=self.flow.journal.with_name('special-ui-latest.json')
+            for _ in range(2):
+                self.assertEqual(self.flow.snapshot(),(self.geometry,self.ui))
+                self.assertTrue(trace.is_file())
+                trace.unlink()
+                trace.parent.rmdir()
+                self.clock+=1
+
+    def test_unwritable_diagnostics_preserve_snapshot_and_action(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            blocked=Path(root)/'runtime'
+            blocked.write_text('blocked')
+            self.flow.journal=blocked/'events.jsonl'
+            with self.assertLogs('src.special_action_flow',level='WARNING') as log:
+                self.assertEqual(self.flow.snapshot(),(self.geometry,self.ui))
+                self.flow.record('confirmed',NS(action={'actionName':'choose'},key='key'))
+            self.assertEqual(len(log.output),1)
+            self.assertEqual(len(self.confirmed()),1)
+
     def start(self,kind,**args):
         action=dict(actionName=kind,**args)
         payload=dict(status=2,optionId=10,choiceId=-1,data=[action])
