@@ -15,7 +15,8 @@ internal static partial class TurnValueExperiment
         Dictionary<string,int> tags=null, int[] used=null);
     private record Side(Piece hero, Piece power, Piece weapon, Piece[] board, string[] dead, Dictionary<string,int> progress=null);
     private record Move(string kind, string source, string target, string choose);
-    private record Observed(int seq, int turn, bool mine, string type, string source, string target, string card, int position=0, int cost=-1);
+    private record Victim(string card,int position,int health,int attack,int damage,int taunt);
+    private record Observed(int seq, int turn, bool mine, string type, string source, string target, string card, int position=0, int cost=-1, string targetCard=null, Victim victim=null);
     private sealed class Mirror
     {
         public PlaySession Session;
@@ -37,12 +38,13 @@ internal static partial class TurnValueExperiment
             s.Step++;
         }
     }
+    private record Pick(int seq,int turn,string id,string card,string gift,string[] pool);
     private record Played(int turn, bool mine, string card);
     private record Request(string deck, string opponentClass, int turn, bool mulligan, int mana, int remaining,
         int enemyHand, Side own, Side enemy, Piece[] hand, Piece[] offers, Move[] allowed, string[] spent, bool validate=false, bool openingCheck=false, string choiceSource=null, string matchId=null, string optionId=null,
         bool observe=false, int timeline=0, Observed[] events=null, string choiceId=null, bool finish=false,
         Dictionary<string,string> gifts=null, string[] inspectCards=null, SimpleMinion[] additions=null,
-        bool inspectDeck=false, bool includeRate=false, bool verifyBranches=false, Played[] plays=null, int? chefQuest=null);
+        bool inspectDeck=false, bool includeRate=false, bool verifyBranches=false, Played[] plays=null, int? chefQuest=null, Pick[] picks=null, string[] enemyOriginals=null);
     private sealed partial class AutoStoneSeatPolicy
     {
         public PlayerTask ChooseWithEndCheck(Game game, List<PlayerTask> legal, out string initialEndVia)
@@ -108,9 +110,62 @@ internal static partial class TurnValueExperiment
         if(races.Count>1)card.SetPrintedRaces(races[0],races.Skip(1).ToArray());
         return card;
     }
+    // Match evidence belongs to the live root only. Never leak it across
+    // games or override the upstream history of a hypothetical future world.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Controller,string[]> Evidence=new();
+    private static string[] LiveEvidence(Controller foe)=>Evidence.TryGetValue(foe,out var cards)?cards:null;
+
+    private static void InstallHistoricalChoices()
+    {
+        void Add(string id,int dbf,CardType type,int cost,Power power=null,int atk=0,int hp=0,bool parent=false)
+        {
+            if(TryCard(id)!=null || Cards.FromAssetId(dbf)!=null)
+                throw new InvalidOperationException("historical card identity conflict: "+id);
+            List<Tag> tags=[new(GameTag.CARDNAME,id),new(GameTag.CARDTEXT,""),
+                new(GameTag.CARDTYPE,(int)type),new(GameTag.CLASS,(int)CardClass.DRUID),new(GameTag.COST,cost)];
+            if(parent) tags.Add(new(GameTag.CHOOSE_ONE,1));
+            if(id=="RLK_654t")
+            {
+                tags.Add(new(GameTag.TAUNT,1));
+                tags.Add(new(GameTag.CARDRACE,(int)Race.BEAST));
+            }
+            if(id=="TTN_955") tags.Add(new(GameTag.SPELL_SCHOOL,4));
+            if(hp>0) { tags.Add(new(GameTag.ATK,atk)); tags.Add(new(GameTag.HEALTH,hp)); }
+            var definition=new Card(id,dbf,tags.ToArray(),new(),[],[],true){Implemented=true};
+            if(power!=null) definition.Power=power;
+            Cards.LiveExtras.Add(id,definition);
+            Cards.LiveAssets.Add(dbf,definition);
+        }
+        Add("RLK_654t",86175,CardType.MINION,3,atk:3,hp:3);
+        Add("RLK_654a",86224,CardType.SPELL,5,new Power {PowerTask=new ArmorTask(12)});
+        Add("RLK_654b",86225,CardType.SPELL,5,new Power {PowerTask=new SummonTask("RLK_654t",2)});
+        Add("RLK_654",85049,CardType.SPELL,5,parent:true);
+        Add("DMF_061a",61463,CardType.SPELL,3,new Power {PowerTask=new DrawTask()});
+        Add("DMF_061b",61464,CardType.SPELL,3,new Power {
+            PowerTask=new SummonTask("DMF_061t2",side:SummonSide.RIGHT)});
+        Add("DMF_061",61462,CardType.MINION,3,atk:2,hp:2,parent:true);
+        Add("TTN_955A",100094,CardType.SPELL,2,new Power {PowerTask=new CustomTask((g,c,s,t,stack)=>{
+            var ctx=new SabberStoneCore.EffectSystem.EffectContext(g,c.Id,s.Id,stack:stack);
+            for(int i=0;i<2;i++)
+            {
+                var spell=ctx.PickRandomCard(SabberStoneCore.CardSets.Client.OfflinePoolDeclarations.NatureSpell(),
+                    recipeDbfId:115364);
+                if(spell!=null) ctx.AddToHand(spell.Id);
+            }
+        })});
+        Add("TTN_955B",100095,CardType.SPELL,2,new Power {PowerTask=new CustomTask((g,c,s,t,stack)=>{
+            foreach(var spell in c.HandZone.OfType<Spell>().ToArray())
+                CostRules.AddModifier(spell,EffectOperator.SUB,1);
+        })});
+        // The engine looks up lowercase suffixes. Preserve the actual client IDs.
+        Cards.LiveExtras.Add("TTN_955a",Cards.LiveExtras["TTN_955A"]);
+        Cards.LiveExtras.Add("TTN_955b",Cards.LiveExtras["TTN_955B"]);
+        Add("TTN_955",100093,CardType.SPELL,2,parent:true);
+    }
     public static int HearthBeat(string[] args)
     {
         var options = V7Options(args);
+        InstallHistoricalChoices();
         var run = new AutoRun(options, 1);
         using var model = new AutoStoneGpuClient(V7Required(options,"model"));
         var profile = options.GetValueOrDefault("hb_profile", "legend");
@@ -238,8 +293,26 @@ internal static partial class TurnValueExperiment
                 && active.Last.timeline==r.timeline && active.Last.deck==r.deck && !r.openingCheck && !r.validate;
             var own = continuing ? active.Session.AiDeck : ImportedDeck.Parse("own",r.deck,run.Meta);
 
-            var other = continuing ? active.Session.HumanDeck : run.Decks.FirstOrDefault(d=>d.Hero.Class.ToString()==r.opponentClass)
-                ?? throw new ArgumentException("opponent_class_unavailable");
+            ImportedDeck SampleOpponent()
+            {
+                var pool=run.Decks.Where(d=>d.Hero.Class.ToString()==r.opponentClass)
+                    .OrderBy(d=>d.Label,StringComparer.Ordinal).ToArray();
+                if(pool.Length==0) throw new ArgumentException("opponent_class_unavailable");
+                if(pool.Length==1) return pool[0];
+                // Only publicly played opening-deck entities count as evidence.
+                // The sampled list seeds the mirror, never the search's hidden hands.
+                var candidates=pool.Select(d=>new PopulationDeck(d.Label,d.Hero.Class,
+                    d.Main.Select(c=>c.Id))).ToArray();
+                var weights=DeckInference.Posterior(candidates,pool[0].Hero.Class,(r.enemyOriginals??[]).Where(x=>TryCard(x)?.Collectible==true))
+                    .ToDictionary(x=>x.Key,x=>x.Value);
+                uint hash=2166136261;
+                foreach(char ch in r.matchId??"") hash=unchecked((hash^ch)*16777619);
+                double roll=hash/4294967296.0;
+                foreach(var d in pool)
+                    if((roll-=weights.GetValueOrDefault(d.Label))<0) return d;
+                return pool[^1];
+            }
+            var other = continuing ? active.Session.HumanDeck : SampleOpponent();
             const int seed = 117;
             int seat = continuing ? 3-active.Session.Human : (r.mulligan ? r.hand.Length==3 : r.turn%2==1) ? 1 : 2;
             if(!continuing)
@@ -269,10 +342,83 @@ internal static partial class TurnValueExperiment
             var game=session.Live;
             var p=Seat(game,seat);
             var q=p.Opponent;
+            if(r.enemyOriginals is {Length:>0})
+                Evidence.AddOrUpdate(q,r.enemyOriginals.Where(x=>TryCard(x)?.Collectible==true).OrderBy(x=>x,StringComparer.Ordinal).ToArray());
+            else Evidence.Remove(q);
             var ids=mirror.Ids;
             var last=mirror.Last;
             var events=(r.events??[]).Where(e=>e.seq>mirror.Cursor).OrderBy(e=>e.seq).ToArray();
             var advanced=false;
+            int resolvedPicks=0, tokenBindings=0, hiddenSamples=0;
+            bool ApplyObservedPick(Pick pick)
+            {
+                var choice=p.Choice;
+                if(choice==null || choice.Choices.Count==0 ||
+                   !game.IdEntityDic.TryGetValue(choice.SourceId,out var source) ||
+                   TryCard(pick.card) is not Card card) return false;
+                bool build=source.Card.Id=="TLC_EVENT_400" && choice.ChoiceAction==ChoiceAction.BUILDABEAST;
+                bool gift=DarkGifts.IsGiftChoice(choice);
+                if(!build && (choice.ChoiceAction!=ChoiceAction.STACK ||
+                   (!gift && source.Card.Id is not ("JAIL_EVENT_100" or "TIME_701")))) return false;
+                if(gift && !DarkGifts.Registry.Any(g=>g.SpellId==pick.gift)) return false;
+                var previous=choice.Choices.ToArray();
+                var item=previous.Select(i=>game.IdEntityDic[i]).FirstOrDefault(x=>x.Card.Id==pick.card);
+                // Deck discovers operate on existing deck objects and reorder
+                // the rejected options. Never fabricate a setaside replacement.
+                if(source.Card.Id=="TIME_701")
+                {
+                    var pool=pick.pool;
+                    if(pool==null || !pool.Contains(pick.card) || pool.Distinct().Count()!=pool.Length ||
+                       pool.Any(id=>TryCard(id)?.Implemented!=true) || p.DeckZone.Count<pool.Length) return false;
+                    var proxies=new List<int>();
+                    foreach(var id in pool)
+                    {
+                        var real=p.DeckZone.FirstOrDefault(c=>c.Card.Id==id);
+                        if(real==null)
+                        {
+                            // An earlier transform can replace a deck definition.
+                            // Trade an unknown slot for the publicly offered card.
+                            var slot=p.DeckZone.FirstOrDefault(c=>!ids.ContainsKey(c.Id) && !pool.Contains(c.Card.Id));
+                            if(slot==null) return false;
+                            p.SetasideZone.Add(p.DeckZone.Remove(slot));
+                            real=Entity.FromCard(p,ResolveCard(id),zone:p.DeckZone);
+                        }
+                        var proxy=Entity.FromCard(p,real.Card,new EntityData {
+                            [Generic.PrivateDecisionOfferTag]=p.PlayerId,[DiscoverRealRules.BoundEntity]=real.Id,
+                            [GameTag.CREATOR]=source.Id,[GameTag.DISPLAYED_CREATOR]=source.Id},p.SetasideZone);
+                        DiscoverRealRules.CopyDisplay(proxy,real);
+                        proxies.Add(proxy.Id);
+                        if(id==pick.card) item=proxy;
+                    }
+                    foreach(int id in previous) game.IdEntityDic[id][Generic.PrivateDecisionOfferTag]=0;
+                    choice.Choices=proxies;
+                }
+                if(item==null)
+                {
+                    item=Entity.FromCard(p,card,zone:p.SetasideZone);
+                    item[Generic.PrivateDecisionOfferTag]=p.PlayerId;
+                    item[GameTag.CREATOR]=gift?source[GameTag.CREATOR]:choice.SourceId;
+                    item[GameTag.DISPLAYED_CREATOR]=item[GameTag.CREATOR];
+                    game.IdEntityDic[previous[0]][Generic.PrivateDecisionOfferTag]=0;
+                    previous[0]=item.Id;
+                    choice.Choices=[..previous];
+                }
+                if(gift)
+                {
+                    var spell=Entity.FromCard(p,ResolveCard(pick.gift),
+                        new EntityData{[GameTag.CREATOR]=choice.SourceId},p.SetasideZone);
+                    DarkGifts.SetTag(item,GameTag.DARK_GIFT_ENTITY,spell.Id);
+                }
+                var options=Legal(game,session.Step);
+                var tasks=options.OfType<ChooseTask>().Where(t=>t.Controller==p && t.Choices.Count==1 &&
+                    t.Choices.Contains(item.Id)).ToArray();
+                if(tasks.Length!=1) return false;
+                ids[item.Id]=pick.id;
+                trace.BeforeDecision(game);
+                mirror.Commit(tasks[0],options);
+                resolvedPicks++;
+                return true;
+            }
             mirror.Gaps.Clear();
             object Save(object reply)
             {
@@ -313,6 +459,34 @@ internal static partial class TurnValueExperiment
                     else mirror.Corrections++;
                     mirror.Pending=null;
                 }
+                // A complete discover can occur between two option packets. Only
+                // commit client-confirmed selections after the corresponding play.
+                if(p.Choice!=null && r.offers.Length==0 && last.offers.Length==0 && advanced)
+                {
+                    var played=events.LastOrDefault(e=>e.mine && e.turn==game.Turn && e.type=="PLAY");
+                    if(played!=null)
+                    {
+                        foreach(var selection in (r.picks??[]).Where(x=>x.turn==game.Turn && x.seq>played.seq &&
+                            !(last.picks??[]).Any(a=>a.seq==x.seq)))
+                        {
+                            if(p.Choice==null) break;
+                            if(!ApplyObservedPick(selection)) return Recover("choice_changed");
+                        }
+                    }
+                }
+                // A new option with the selected gift in hand on the same timeline
+                // proves that a simulated rewind prompt was already accepted.
+                if(resolvedPicks>0 && p.Choice?.ChoiceAction==ChoiceAction.REWIND &&
+                   last.optionId!=r.optionId && r.hand.Any(x=>(r.picks??[]).Any(y=>
+                       y.turn==game.Turn && y.id==x.id && y.card==x.card && y.gift!=null)))
+                {
+                    var options=Legal(game,session.Step);
+                    var keep=options.OfType<ChooseTask>().SingleOrDefault(t=>t.Controller==p &&
+                        t.Choices.Count==1 && game.IdEntityDic[t.Choices.First()].Card.Id=="TIME_000ta");
+                    if(keep==null) return Recover("rewind_unconfirmed");
+                    trace.BeforeDecision(game);
+                    mirror.Commit(keep,options);
+                }
                 if(game.Step==Step.BEGIN_MULLIGAN && q.Choice!=null)
                 {
                     var opening=Legal(game,session.Step);
@@ -327,6 +501,7 @@ internal static partial class TurnValueExperiment
                 {
                     foreach(var e in events.Where(e=>!e.mine && e.turn==game.Turn))
                     {
+                        ResolveHiddenDiscover();
                         if(!ObserveEnemy(e))
                         {
                             mirror.Skipped++;
@@ -334,6 +509,7 @@ internal static partial class TurnValueExperiment
                         }
                         if(game.State==State.COMPLETE) return Recover("simulated_terminal");
                     }
+                    if(!r.observe && game.Turn<r.turn) ResolveHiddenDiscover();
                     if(!r.observe && game.Turn<r.turn && !EndObservedTurn())
                         return Recover("opponent_turn_boundary");
                 }
@@ -381,6 +557,33 @@ internal static partial class TurnValueExperiment
                     _=>false
                 };
             }
+            void ResolveHiddenDiscover()
+            {
+                // Only a subsequent public action or turn transition can prove
+                // completion. This is a hidden-world sample, never deck evidence.
+                if(game.CurrentPlayer!=q || q.Choice?.ChoiceAction!=ChoiceAction.STACK ||
+                   !game.IdEntityDic.TryGetValue(q.Choice.SourceId,out var origin) ||
+                   origin.Card.Id is not ("DINO_426" or "TLC_515" or "EDR_102t" or "TLC_242")) return;
+                var options=Legal(game,session.Step);
+                var samples=options.OfType<ChooseTask>().Where(t=>t.Controller==q &&
+                    t.Choices.Count==1 && game.IdEntityDic[t.Choices.First()].Zone==q.SetasideZone).ToArray();
+                if(origin.Card.Id=="TLC_242")
+                {
+                    var live=r.enemy.board.FirstOrDefault(c=>c.id==ids.GetValueOrDefault(origin.Id));
+                    if(live==null) return;
+                    string option=live.taunt>0?"UNG_999t6":live.tags?.GetValueOrDefault("POISONOUS")>0?
+                        "UNG_999t13":live.attack>=2 && live.maxHp>=6?"UNG_999t14":null;
+                    var chosen=samples.SingleOrDefault(t=>game.IdEntityDic[t.Choices.First()].Card.Id==option);
+                    if(chosen==null) return;
+                    trace.BeforeDecision(game);
+                    mirror.Commit(chosen,options);
+                    return;
+                }
+                if(samples.Length==0) return;
+                trace.BeforeDecision(game);
+                mirror.Commit(samples[new Random(seed+q.Choice.SourceId+game.Turn).Next(samples.Length)],options);
+                hiddenSamples++;
+            }
             bool ObserveEnemy(Observed e)
             {
                 if(game.CurrentPlayer!=q || q.Choice!=null) return false;
@@ -393,6 +596,74 @@ internal static partial class TurnValueExperiment
                     var known=Entity.FromCard(q,revealed,zone:q.HandZone);
                     if(e.cost>=0 && e.cost!=known.Cost) game.SyncLiveHandCost(known,e.cost);
                     ids[known.Id]=e.source;
+                }
+                if(e.type=="ATTACK" && e.victim is {health:>0, position:>0} v && v.damage<v.health &&
+                   !string.IsNullOrEmpty(e.target) && v.card==e.targetCard)
+                {
+                    // Restore the observed health immediately BEFORE the attack.
+                    // Earlier forced attacks/deathrattles can yield different random damage.
+                    var victim=p.BoardZone.Slots.OfType<Minion>().FirstOrDefault(m=>
+                        ids.GetValueOrDefault(m.Id)==e.target && m.Card.Id==v.card);
+                    if(victim!=null)
+                    {
+                        victim[GameTag.HEALTH]=v.health;
+                        victim[GameTag.DAMAGE]=v.damage;
+                        victim[GameTag.TAUNT]=v.taunt;
+                    }
+                }
+                // An earlier random hit may have killed a different creature
+                // in the mirror. A public attack proves this exact actor survived.
+                if(e.type=="ATTACK" && e.position>0 && q.BoardZone.Count<7 &&
+                   !q.BoardZone.Slots.Any(x=>ids.GetValueOrDefault(x.Id)==e.source))
+                {
+                    var live=last.enemy.board.SingleOrDefault(x=>x.id==e.source && x.card==e.card);
+                    var dead=q.GraveyardZone.OfType<Minion>().FirstOrDefault(x=>
+                        ids.GetValueOrDefault(x.Id)==e.source && x.Card.Id==e.card);
+                    if(live!=null && dead!=null && live.maxHp>0 && live.damage<live.maxHp)
+                    {
+                        var revived=(Minion)q.GraveyardZone.Remove(dead);
+                        revived[GameTag.HEALTH]=live.maxHp;
+                        revived[GameTag.DAMAGE]=live.damage;
+                        revived[GameTag.ATK]=live.attack;
+                        q.BoardZone.Add(revived,Math.Min(e.position-1,q.BoardZone.Count));
+                        game.SyncLiveMinionReadiness(revived,false,Math.Max(1,live.turns),0);
+                        mirror.Corrections++;
+                    }
+                }
+                // A summoned attacker may act before the next board snapshot.
+                // Bind only an unassigned token with matching identity and slot.
+                if(e.type=="ATTACK" && !string.IsNullOrEmpty(e.source) && !ids.ContainsValue(e.source))
+                {
+                    var tokens=q.BoardZone.Slots.Where(x=>x.Card.Id==e.card &&
+                        !ids.ContainsKey(x.Id) && (x[GameTag.CREATOR]>0 || e.card is "EDR_492t" or "JAIL_421")).ToArray();
+                    if(tokens.Length>1 && e.position>0)
+                        tokens=tokens.Where(x=>x.ZonePosition==e.position-1).ToArray();
+                    if(tokens.Length>1 && e.card=="JAIL_421" && tokens.All(t=>
+                        t[GameTag.DAMAGE]==0 && t[GameTag.EXHAUSTED]==0 && t[GameTag.ATK]==3 &&
+                        t[GameTag.HEALTH]==3))
+                        tokens=[tokens.OrderBy(t=>t.ZonePosition).First()];
+                    if(tokens.Length==0 && e.card=="JAIL_421" && q.BoardZone.Count<7 &&
+                       !q.BoardZone.Slots.Any(m=>m.Card.Id==e.card && !ids.ContainsKey(m.Id)))
+                    {
+                        // Warptooth summons itself from a hidden deck/hand slot.
+                        // A public attack proves it arrived even if the sampled list lacks it.
+                        var summoned=(Minion)Entity.FromCard(q,ResolveCard(e.card),zone:q.BoardZone);
+                        game.SyncLiveMinionReadiness(summoned,false,0,0);
+                        ids[summoned.Id]=e.source;
+                        tokenBindings++;
+                    }
+                    if(tokens.Length==1)
+                    {
+                        ids[tokens[0].Id]=e.source;
+                        tokenBindings++;
+                    }
+                }
+                if(!string.IsNullOrEmpty(e.target) && !string.IsNullOrEmpty(e.targetCard) &&
+                   !ids.ContainsValue(e.target))
+                {
+                    var targets=p.BoardZone.Slots.Concat(q.BoardZone.Slots).Where(x=>
+                        x.Card.Id==e.targetCard && !ids.ContainsKey(x.Id)).ToArray();
+                    if(targets.Length==1) ids[targets[0].Id]=e.target;
                 }
                 var options=Legal(game,session.Step);
                 var matches=options.Where(t=>{
@@ -572,7 +843,7 @@ internal static partial class TurnValueExperiment
                     var completed=p.SecretZone.ModernQuests.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400");
                     if(completed!=null) p.SetasideZone.Add(p.SecretZone.Remove(completed));
                 }
-                if(r.observe) return Save(new {observed=true,sessionId=mirror.Serial,step=session.Step,skipped=mirror.Skipped,gaps=mirror.Gaps.ToArray(),
+                if(r.observe) return Save(new {observed=true,resolvedPicks,hiddenSamples,tokenBindings,sessionId=mirror.Serial,step=session.Step,skipped=mirror.Skipped,gaps=mirror.Gaps.ToArray(),
                     winRate=r.includeRate && mirror.Gaps.Count==0 ? ai.EstimatePercent(game,p,model,trace,true) : null});
                 if(continuing && p.Choice!=null)
                 {
@@ -726,7 +997,7 @@ internal static partial class TurnValueExperiment
                 {
                     var move=Describe(task);
                     if(!(move.kind=="prepare" || (move.kind=="play" &&
-                        (task.Source.Card.Id is "JAIL_101" or "ULD_292" || task.ActionTarget is Minion {CantBeTargetedBySpells:true})))) continue;
+                        (task.Source.Card.Id is "JAIL_101" or "ULD_292" or "DMF_061" or "TTN_955" or "RLK_654" || task.ActionTarget is Minion {CantBeTargetedBySpells:true})))) continue;
                     var copy=game.CloneExact();
                     var actor=copy.CurrentPlayer;
                     var card=copy.IdEntityDic[task.Source.Id];
@@ -734,6 +1005,10 @@ internal static partial class TurnValueExperiment
                     var manaBefore=actor.RemainingMana;
                     var priorDamage=victim is Minion m ? m.Damage : 0;
                     var countBefore=actor.BoardZone.Count;
+                    var beforeHand=actor.HandZone.Count;
+                    var beforeArmor=actor.Hero.Armor;
+                    var spellCosts=actor.HandZone.OfType<Spell>().Where(t=>t.Id!=card.Id && t.Cost>0)
+                        .ToDictionary(t=>t.Id,t=>t.Cost);
                     var statsBefore=card is Minion unit ? (unit.AttackDamage,unit.BaseHealth) : (0,0);
                     PlayerTask test=task is PlayCardTask play ? PlayCardTask.Any(actor,card,victim,play.ZonePosition,play.ChooseOne,true)
                         : PrepareCardTask.Any(actor,card);
@@ -748,7 +1023,22 @@ internal static partial class TurnValueExperiment
                             !actor.BoardZone.OfType<Minion>().Any(x=>x.Id!=body.Id && x.Card.Id==body.Card.Id &&
                                 x.AttackDamage==body.AttackDamage && x.BaseHealth==body.BaseHealth)))))
                         throw new Exception($"surger_effect_missing {move.choose} {statsBefore} -> {body.AttackDamage}/{body.BaseHealth} {countBefore}->{actor.BoardZone.Count}");
-                    if(move.kind=="prepare" ? card[GameTag.PREPARED]==0 || actor.RemainingMana>=manaBefore :
+                    if(move.choose is "DMF_061a" or "DMF_061b" or "TTN_955A" or "TTN_955B" or "RLK_654a" or "RLK_654b")
+                    {
+                        bool applied=move.choose switch {
+                            "DMF_061a"=>actor.HandZone.Count==beforeHand,
+                            "DMF_061b"=>actor.BoardZone.Count==countBefore+2 &&
+                                actor.BoardZone.Any(t=>t.Card.Id=="DMF_061t2"),
+                            "TTN_955A"=>actor.HandZone.Count==beforeHand+1,
+                            "TTN_955B"=>spellCosts.Count>0 && spellCosts.All(t=>copy.IdEntityDic[t.Key].Cost==t.Value-1),
+                            "RLK_654a"=>actor.Hero.Armor==beforeArmor+12,
+                            "RLK_654b"=>actor.BoardZone.Count==countBefore+2 &&
+                                actor.BoardZone.Count(t=>t.Card.Id=="RLK_654t" && t[GameTag.TAUNT]>0)==2,
+                            _=>false
+                        };
+                        if(!applied) throw new Exception("historical_effect_missing "+move.choose);
+                    }
+                    else if(move.kind=="prepare" ? card[GameTag.PREPARED]==0 || actor.RemainingMana>=manaBefore :
                         !actor.BoardZone.Any(c=>c.Id==card.Id)) throw new Exception("branch_not_applied");
                     verified.Add($"{card.Card.Id}:{move.kind}:{move.choose}:{move.target}:{manaBefore}->{actor.RemainingMana}");
                 }
@@ -765,7 +1055,7 @@ internal static partial class TurnValueExperiment
             var rpcCalls=AutoStoneProfile.Rpcs-callsStart;
             var searchMs=timer.Elapsed.TotalMilliseconds-importMs;
             var diagnostics=new {winRate,playedQuest=QuestRules.HasPlayedQuest(p),chefProgress=p.SecretZone.ModernQuests.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400")?.QuestProgress,initialEndVia,endRechecked=initialEndVia!=null,importMs,searchMs,rpcMs,rpcCalls,profile,choiceMode,unmatched,verified,legalCount=legal.Count,handIds=p.HandZone.Select(c=>ids.GetValueOrDefault(c.Id)).ToArray(),
-                herald=HeraldRules.Count(p),planReuse=search.PlanReuse,recovery=continuing?null:mirror.Recovery,mayContinue=continuing,sessionId=mirror.Serial,step=session.Step,advanced,corrections=mirror.Corrections,skipped=mirror.Skipped,gaps=mirror.Gaps.ToArray(),reused=ai.PlanReuseHits>hits,rejected=ai.PlanReuseMisses>misses};
+                resolvedPicks,tokenBindings,hiddenSamples,deckEvidence=r.enemyOriginals?.Length??0,herald=HeraldRules.Count(p),planReuse=search.PlanReuse,recovery=continuing?null:mirror.Recovery,mayContinue=continuing,sessionId=mirror.Serial,step=session.Step,advanced,corrections=mirror.Corrections,skipped=mirror.Skipped,gaps=mirror.Gaps.ToArray(),reused=ai.PlanReuseHits>hits,rejected=ai.PlanReuseMisses>misses};
             session.Legal=legal;
             mirror.Pending=best;
             if(best is ChooseTask pick)

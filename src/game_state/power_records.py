@@ -4,6 +4,7 @@ import re
 from constants import constants as kind
 from src.game_state.entity_reference import entity_identity
 
+RESOLVED_PICK = 'Resolved Client Pick'
 RESET_GAME = 'Reset Game Snapshot'
 FULL_UPDATE = 'Update Full Entity'
 
@@ -26,6 +27,10 @@ def _record(record_kind, **fields):
 
 
 def _choice(logger, body):
+    if logger == 'GameState.DebugPrintEntitiesChosen':
+        entry = re.fullmatch(r'Entities\[0\]=.*?\bid=(\d+) zone=SETASIDE .*?\bcardId=(\w+) player=(\d+)\]', body)
+        if entry:
+            return _record(RESOLVED_PICK, entity=entry[1], card=entry[2], player=entry[3])
     if logger == 'GameState.DebugPrintEntityChoices':
         entry = re.fullmatch(r'Entities\[(\d+)\]=(.*)', body)
         if entry:

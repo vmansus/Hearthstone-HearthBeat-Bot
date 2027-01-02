@@ -402,6 +402,25 @@ class NativeTests(unittest.TestCase):
         )
         return result[0]
 
+    def test_historical_druid_branch_effects(self):
+        frame = self.warlock_frame("historical-effects")
+        frame.update(verifyBranches=True, remaining=8, mana=8, turn=16)
+        frame["own"]["board"] = []
+        frame["enemy"]["board"] = []
+        frame["hand"] = [
+            {"id": "161", "card": "DMF_061", "cost": 2},
+            {"id": "162", "card": "TTN_955", "cost": 1},
+            {"id": "163", "card": "RLK_654", "cost": 5},
+        ]
+        frame["allowed"] = [
+            dict(kind="play", source=c["id"], target="", choose=c["card"] + suffix)
+            for c in frame["hand"]
+            for suffix in ("AB" if c["card"] == "TTN_955" else "ab")
+        ] + [dict(kind="end", source="", target="", choose="")]
+        diag = self.engine.request(frame)["diagnostics"]
+        self.assertEqual(diag["unmatched"], [])
+        self.assertEqual(len(diag["verified"]), 6)
+
     def test_logged_branch_effects(self):
         row = self.engine.request({"inspectCards": ["ULD_292"]})["coverage"][0]
         self.assertTrue(row["supported"])

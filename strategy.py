@@ -39,10 +39,16 @@ class StrategyState:
             (turn, actor == log_state.my_player_id, card)
             for turn, actor, card in getattr(log_state, "card_plays", ())
         ]
+        self.enemy_originals = [card for _, _, owner, card in getattr(log_state, "original_plays", ())
+                                if owner == log_state.oppo_player_id and card]
+        self.resolved_picks = list(getattr(log_state, "resolved_picks", ()))
         self.chef_quest = None
         self.public_moves = [
             {"seq": seq, "turn": turn, "mine": actor == log_state.my_player_id,
              "type": kind, "source": src, "target": target,
+             "victim": getattr(log_state, "attack_targets", {}).get(seq)
+                       if getattr(log_state, "attack_targets", {}).get(seq, {}).get("owner") == log_state.my_player_id else None,
+             "targetCard": getattr(log_state.entity_dict.get(target), "card_id", "") or "",
              "position": log_state.move_positions.get(seq, observed_tag(src, "ZONE_POSITION", 0)),
              "cost": observed_tag(src, "TAG_LAST_KNOWN_COST_IN_HAND", -1),
              "card": getattr(log_state.entity_dict.get(src), "card_id", "") or ""}

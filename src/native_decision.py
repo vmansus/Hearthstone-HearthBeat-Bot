@@ -336,6 +336,11 @@ def native_decide(engine, state, ui, deck, enemy_class, match=None):
         "events": model_events(state),
         "plays": [{"turn": t, "mine": mine, "card": model_id(cid)}
                   for t, mine, cid in getattr(state, "card_plays", ())],
+        "enemyOriginals": [model_id(cid) for cid in getattr(state, "enemy_originals", ())],
+        "picks": [dict(seq=seq, turn=turn, id=eid, card=model_id(cid),
+                       gift=getattr(state, "choice_gifts", {}).get(eid),
+                       pool=[model_id(card) for _, card in pool])
+                  for seq, turn, eid, cid, pool in getattr(state, "resolved_picks", ())],
         "chefQuest": getattr(state, "chef_quest", None),
         "choiceId": str(choice.get("id")) if offers else None,
         "matchId": str(match) if match is not None else None,
@@ -557,6 +562,19 @@ class NativePolicy:
                 self._cached_source = self.decision_source
             return result
 
+        # Distinguish a forced end from choosing to pass over a playable card.
+        # Check the original packet, never the hand-filtered action list.
+        allowed = request.get("allowed") or []
+        if (missing and len(allowed) == 1 and allowed[0].get("kind") == "end"
+                and request.get("optionId") and match
+                and not any(request.get(k) for k in ("observe", "mulligan", "offers"))):
+            count(match, forced_end=1)
+            self.decision_source = "客户端唯一合法动作"
+            result = dict(allowed[0])
+            self.pending = (key, result)
+            self._cached_source = self.decision_source
+            self._cached_estimate = None
+            return result
         reduced = coverage.reduced_hand(request, missing) if missing else None
         if reduced:
             count(match, reduced=1)
@@ -617,6 +635,8 @@ class NativePolicy:
         info = result.get("diagnostics", result)
         count(match, requests=1, gaps=int(bool(info.get("gaps"))),
               recovery=int(bool(info.get("recovery"))), unmatched=int(bool(info.get("unmatched"))),
+              resolved_picks=info.get("resolvedPicks") or 0, hidden_samples=info.get("hiddenSamples") or 0,
+              token_bindings=info.get("tokenBindings") or 0,
               reply_draws=result.get("replyDraws") or 0, reused=int(bool(info.get("reused"))),
               rejected=int(bool(info.get("rejected"))), search_ms=round(info.get("searchMs") or 0))
         if cenarius and info.get("choiceMode") == "generic":

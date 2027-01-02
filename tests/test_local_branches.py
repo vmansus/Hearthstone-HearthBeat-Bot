@@ -101,6 +101,64 @@ class LocalBranches(unittest.TestCase):
         apply_record(state,NS(line_type=RESET_GAME,info_dict={}),{},'')
         self.assertEqual(state.card_plays,[(1,'1','TLC_EVENT_400')])
 
+    def test_confirmed_discovery_uses_matching_public_offer_and_skips_hidden_cards(self):
+        from types import SimpleNamespace as NS
+        from src.game_state.power_records import parse_power_record
+        from src.game_state.record_reducer import apply_record
+        header = "D 11:01:22.9863879 GameState.DebugPrintEntitiesChosen() -   Entities[0]="
+        state = NS(revision=8, my_player_id="1", game_num_turns_in_play=18,
+                   last_public_offers=(("71", "GIL_188"), ("72", "RLK_654")))
+        self.assertIsNone(parse_power_record(header + "[id=71 zone=SETASIDE zonePos=0 cardId= player=2]"))
+        self.assertIsNone(parse_power_record(header + "[id=71 zone=HAND zonePos=0 cardId=GIL_188 player=1]"))
+        row = parse_power_record(header + "[id=71 zone=SETASIDE zonePos=0 cardId=GIL_188 player=1]")
+        apply_record(state, NS(line_type=row.kind, info_dict=row.fields), {}, "")
+        self.assertEqual(state.resolved_picks, [(8,18,"71","GIL_188",(("71","GIL_188"),("72","RLK_654")))])
+        self.assertEqual(state.last_public_offers, ())
+
+    def test_deck_evidence_uses_first_reveal_not_transformed_or_generated_cards(self):
+        from types import SimpleNamespace as NS
+        from src.game_state.record_reducer import apply_record, k
+        state = NS(revision=0, game_num_turns_in_play=2, _resetting=False, game_entity_id="1",
+                   opening_deck={"44"}, original_plays=[], card_plays=[],
+                   entity_dict={"1":Mock(), "44":Mock(card_id=""), "45":Mock(card_id="")})
+        for source in ("44", "45"):
+            apply_record(state, NS(line_type=k.LOG_LINE_BLOCK_START, info_dict={
+                "type":"PLAY", "card":f"[entityName=Test id={source} zone=HAND cardId= player=2]"}), {}, "")
+            for card in ("FIRST","CHANGED"):
+                apply_record(state, NS(line_type=k.LOG_LINE_SHOW_ENTITY, info_dict={
+                    "entity":source, "card":card}), {}, "")
+        self.assertEqual(state.original_plays, [(2,"44","2","FIRST")])
+
+    def test_attack_keeps_slot_and_pre_damage_state(self):
+        from types import SimpleNamespace as NS
+        from src.game_state.record_reducer import apply_record, k
+        target=NS(card_id="BE_999",tag_dict=dict(ZONE="PLAY",CARDTYPE="MINION",ATK="11",
+                  DAMAGE="6",HEALTH="8",ZONE_POSITION="1",CONTROLLER="1"))
+        state=NS(game_num_turns_in_play=11,revision=51,game_entity_id="1",_resetting=False,
+                 entity_dict={"1":Mock(),"97":target},attack_targets={})
+        apply_record(state,NS(line_type=k.LOG_LINE_BLOCK_START,info_dict=dict(type="ATTACK",
+            card="[entityName=Test id=128 zone=PLAY zonePos=4 cardId=BE_550 player=2]",target="97")),{},"")
+        target.tag_dict["DAMAGE"]="9"
+        self.assertEqual(state.move_positions[51],4)
+        self.assertEqual(state.attack_targets[51]["damage"],6)
+
+    def test_forced_end_requires_unfiltered_legal_set(self):
+        from src.decision_metrics import snapshot
+        p=NativePolicy.__new__(NativePolicy)
+        p.pending=None
+        p.engine=Mock()
+        p.coverage=Mock()
+        p.coverage.inspect.return_value={"MISSING"}
+        p.coverage.reduced_hand.return_value=None
+        p.coverage.fallback.return_value={"kind":"play"}
+        request=dict(matchId="sole-action",optionId="84",allowed=[{"kind":"end"}])
+        self.assertEqual(p.request(request)["kind"],"end")
+        self.assertEqual(p.request(request)["kind"],"end")
+        self.assertEqual(snapshot("sole-action","hearthmagician")["forced_end"],1)
+        p.coverage.fallback.assert_not_called()
+        self.assertEqual(p.request(dict(request,allowed=[{"kind":"end"},{"kind":"play"}]))["kind"],"play")
+        p.coverage.fallback.assert_called_once()
+
     def test_recovery(self):
         p = NativePolicy.__new__(NativePolicy)
         p.engine = Mock()

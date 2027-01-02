@@ -33,6 +33,10 @@ class LogState:
         self.public_moves = []
         self.move_positions = {}
         self.card_plays = []
+        self.resolved_picks = []
+        self.attack_targets = {}
+        self.opening_deck = set()
+        self.original_plays = []
         self._resetting = False
         self._reset_depth = 0
         self._full_update_entity = None
