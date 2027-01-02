@@ -312,7 +312,7 @@ class Controller:
             elif "模式" in arg or "卡组" in arg:
                 info += "\n匹配前生效。排位可能影响段位。"
             elif "推荐来源" in arg:
-                info += "\n下次启动任务生效"
+                info += ("\n本局后自动重启任务，准备失败则保留原来源" if self.app.process else "\n仅准备并保存，不会开局")
             else:
                 info += "\n保存后运行中的任务可能立即生效"
         else:
@@ -328,6 +328,11 @@ class Controller:
         if isinstance(arg,dict) or arg == "开始自动对战":
             if self.saved is not None and self.preferences() != self.saved:
                 return "电脑端有未保存的编辑，请先在电脑保存，未执行远程修改"
+        if isinstance(arg,dict) and "推荐来源" in arg:
+            if self.role != 2 or len(arg) != 1:
+                return "无效的来源切换请求"
+            from src.source_switch import request_switch
+            return request_switch(a, arg["推荐来源"])
         if isinstance(arg,dict):
             fields = self.fields()
             before = {k:fields[k].get() for k in arg}
@@ -375,7 +380,7 @@ class Controller:
         # While an edit is in flight, allow another read from the visible keyboard.
         # Never carry forward confirmations or controls from an older panel.
         self.previous_reads = {k:v for k,v in self.keys.items()
-                               if v[0] in ("view","photo") and v[1] not in ("settings","deck")}
+                               if v[0] in ("view","photo") and v[1] not in ("settings","deck","source")}
         self.keys.clear()
         now = time.monotonic()
         self.refresh = now + 15
@@ -404,6 +409,7 @@ class Controller:
             if self.bot.config.get("photo"):
                 rows[-1].append(button("游戏截图","photo"))
             if full:
+                rows.append([button("决策来源 · "+a.recommendation_source.get(),"view","source")])
                 rows.append([button("模式与卡组","view","deck"),button("控制与设置","view","settings")])
                 if a.process or a.launch_pending:
                     rows.append(([command("本局后停止")] if a.process else [])+[command("立即停止")])
@@ -424,6 +430,13 @@ class Controller:
             body = "\n".join(f"/{name}  {label}" for name,label in command_menu(self.bot.config).items())
         elif not full:
             return
+        elif page == "source":
+            from src.decision_sources import SOURCES
+            active = next((name for name, key in SOURCES.items() if key == a.active_source), "")
+            body = "当前来源 · " + (active if a.process and active else a.recommendation_source.get())
+            body += "\n运行中会等本局结束再切换。盒子需安装在默认目录或已打开。"
+            for label in SOURCES:
+                rows.append([button(label,"confirm",{"推荐来源":label})])
         elif page == "threshold":
             body = f"当前阈值 {a.threshold.get()}% · 自定义可发送 /threshold 8"
             for group in ((0,5,8),(10,15,20)):

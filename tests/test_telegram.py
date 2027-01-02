@@ -203,6 +203,22 @@ class DesktopTests(unittest.TestCase):
     def key(self, action):
         return next(k for k,v in self.c.keys.items() if v[0]==action)
 
+    def test_source_command_requires_confirmation_and_full_control(self):
+        self.app.recommendation_source.set("本地 AI")
+        self.c.saved = self.c.preferences()
+        with patch("src.source_switch.request_switch", return_value="ok") as change:
+            self.c.handle("command","source")
+            self.assertEqual(self.c.page,"source")
+            key=next(k for k,v in self.c.keys.items() if v[1]=={"推荐来源":"盒子通讯直读"})
+            self.c.handle("button",key)
+            change.assert_not_called()
+            token=self.key("execute")
+            self.c.handle("button",token)
+            self.c.handle("button",token)
+            change.assert_called_once_with(self.app,"盒子通讯直读")
+        from src.telegram_transport import command_menu
+        self.assertNotIn("source",command_menu(dict(self.bot.config,role=1)))
+
     def test_every_menu_item_opens_without_executing(self):
         from src.telegram_transport import command_menu
         self.bot.config.update(photo=True)

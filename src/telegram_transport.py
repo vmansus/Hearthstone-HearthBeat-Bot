@@ -31,7 +31,7 @@ def command_menu(config):
         menu["photo"] = "获取绑定游戏窗口截图"
     menu.update(watch="跟踪状态 5 分钟", unwatch="停止跟踪状态")
     if role == 2:
-        menu.update(deck="选择模式与卡组", settings="打开控制与设置", threshold="设置投降阈值",
+        menu.update(source="切换决策来源（运行中局后生效）", deck="选择模式与卡组", settings="打开控制与设置", threshold="设置投降阈值",
                     schedule="设置定时时段", emotes="设置表情频率与回应延迟",
                     run="开始自动对战（需确认）", stop_after="本局后停止（需确认）",
                     stop="立即停止自动任务（需确认）")
