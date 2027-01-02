@@ -23,6 +23,7 @@ class JournalMatch:
     outcomes:dict=field(default_factory=dict)
     complete:bool=False
     reported:bool=False
+    decision_id:str=""
 
     def local_player(self,preferred=''):
         if preferred:
@@ -51,7 +52,7 @@ class MatchJournal:
         if not self.player_name:self.player_name=game.names[local]
         hero=game.heroes[local]
         result={'WON':'win','LOST':'loss','CONCEDED':'loss','TIED':'draw'}.get(game.outcomes.get(local))
-        return dict(match_key=game.key,started_at=game.started_at,started_epoch=game.started_epoch,
+        return dict(match_key=game.key,decision_id=game.decision_id,started_at=game.started_at,started_epoch=game.started_epoch,
             hero_class=self.cards.get(hero,'UNKNOWN'),hero_id=hero,
             opponent_class=next((self.cards.get(card,'UNKNOWN') for pid,card in game.heroes.items() if pid!=local),''),
             mode=game.mode,game_type=game.game_type,result=result if game.complete else None,complete=game.complete)
@@ -83,6 +84,9 @@ class MatchJournal:
                     self.entity_id=None
                     continue
                 if self.current is not None:self._power(payload)
+            elif (self.current is not None and
+                  line.text.partition(" PowerTaskList.DebugPrintPower() - ")[2].strip()=="CREATE_GAME"):
+                self.current.decision_id=str(line.end)
             elif ' GameState.DebugPrintGame() - ' in line.text and self.current is not None:
                 payload=line.text.partition(' GameState.DebugPrintGame() - ')[2].strip()
                 if m:=re.fullmatch(r'PlayerID=(\d+), PlayerName=(.*)',payload):self.current.names[m[1]]=m[2].strip()

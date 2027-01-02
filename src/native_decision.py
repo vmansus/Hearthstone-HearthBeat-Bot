@@ -334,6 +334,9 @@ def native_decide(engine, state, ui, deck, enemy_class, match=None):
         "observe": observe,
         "timeline": getattr(state, "timeline_generation", 0),
         "events": model_events(state),
+        "plays": [{"turn": t, "mine": mine, "card": model_id(cid)}
+                  for t, mine, cid in getattr(state, "card_plays", ())],
+        "chefQuest": getattr(state, "chef_quest", None),
         "choiceId": str(choice.get("id")) if offers else None,
         "matchId": str(match) if match is not None else None,
         "optionId": str(ui["option_id"]) if ui.get("option_id") is not None else None,
@@ -496,6 +499,8 @@ class NativePolicy:
 
     def request(self, request):
         self.estimate = None
+        from src.decision_metrics import count
+        match = request.get("matchId")
         self.decision_source = "ema1301"
         if (
             self.rate_enabled
@@ -540,6 +545,7 @@ class NativePolicy:
         if cenarius:
             missing = set()
         def fallback(cards, preferred=None):
+            count(match, rule=1)
             self.decision_source = "本地规则（非模型）"
             result = (coverage.fallback(request, cards, preferred)
                       if preferred else coverage.fallback(request, cards))
@@ -552,6 +558,8 @@ class NativePolicy:
             return result
 
         reduced = coverage.reduced_hand(request, missing) if missing else None
+        if reduced:
+            count(match, reduced=1)
         if missing and not reduced:
             return fallback(missing)
         try:
@@ -570,6 +578,7 @@ class NativePolicy:
                 result = self.engine.request(reduced or request)
         except ValueError as exc:
             reason = str(exc).removeprefix("Exception: ")
+            count(match, engine_errors=1, unmatched_errors=int(reason.startswith("unmatched_legal_actions")))
             if (coverage and request.get("allowed") and
                     reason.startswith(("unmatched_legal_actions", "no_matching_actions",
                                        "SerializationException: Invalid history facts snapshot"))):
@@ -606,6 +615,10 @@ class NativePolicy:
             }:
                 return fallback(missing, option)
         info = result.get("diagnostics", result)
+        count(match, requests=1, gaps=int(bool(info.get("gaps"))),
+              recovery=int(bool(info.get("recovery"))), unmatched=int(bool(info.get("unmatched"))),
+              reply_draws=result.get("replyDraws") or 0, reused=int(bool(info.get("reused"))),
+              rejected=int(bool(info.get("rejected"))), search_ms=round(info.get("searchMs") or 0))
         if cenarius and info.get("choiceMode") == "generic":
             # No suspended battlecry after a cold import. Generic discovery
             # adds a card to hand, which is not this effect.

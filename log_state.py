@@ -30,6 +30,9 @@ class LogState:
         self.revision = 0
         self.game_generation = 0
         self.timeline_generation = 0
+        self.public_moves = []
+        self.move_positions = {}
+        self.card_plays = []
         self._resetting = False
         self._reset_depth = 0
         self._full_update_entity = None

@@ -605,6 +605,8 @@ class LiveCapture:
                         ui.get("option_id"),
                         flush=True,
                     )
+                from src.decision_metrics import count
+                count(match.match_id, local_model_error=1)
                 raise BoxDataUnavailable("local_model_error") from exc
             self.last = (digest, result)
             source = getattr(self.policy, "decision_source", "ema1301")

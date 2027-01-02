@@ -93,6 +93,14 @@ class LocalBranches(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ability_choice_mismatch"):
             ability_plan(e, req, src, branches)
 
+    def test_rewind_retains_only_prior_turn_plays(self):
+        from types import SimpleNamespace as NS
+        from src.game_state.record_reducer import apply_record, RESET_GAME
+        state=NS(game_num_turns_in_play=9,begin_timeline_reset=Mock(),
+                 card_plays=[(1,'1','TLC_EVENT_400'),(9,'1','REMOVED')])
+        apply_record(state,NS(line_type=RESET_GAME,info_dict={}),{},'')
+        self.assertEqual(state.card_plays,[(1,'1','TLC_EVENT_400')])
+
     def test_recovery(self):
         p = NativePolicy.__new__(NativePolicy)
         p.engine = Mock()

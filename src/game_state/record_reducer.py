@@ -21,6 +21,10 @@ def apply_record(state, record, factories, local_name):
     """Return False when a record cannot yet be attached to a known entity."""
     event, data = record.line_type, record.info_dict
     if event == RESET_GAME:
+        # Rewind invalidates the current turn, not the whole match.
+        history = getattr(state, "card_plays", ())
+        if history:
+            state.card_plays = [p for p in history if p[0] < state.game_num_turns_in_play]
         state.begin_timeline_reset()
         state.public_moves = []
         state.move_positions = {}
@@ -44,6 +48,14 @@ def apply_record(state, record, factories, local_name):
                     state.move_positions = {}
                 state.public_moves.append((state.revision, state.game_num_turns_in_play,
                                            actor[1], data["type"], source, data.get("target", "")))
+                if data["type"] == "PLAY":
+                    # Snapshot the original identity before transforms or recycling.
+                    cid = re.search(r"\bcardId=(\w+)", data["card"], re.I)
+                    card = cid[1] if cid else getattr(state.entity_dict.get(source), "card_id", "")
+                    if card:
+                        if not hasattr(state, "card_plays"):
+                            state.card_plays = []
+                        state.card_plays.append((state.game_num_turns_in_play, actor[1], card))
                 if len(state.public_moves) > 128:
                     for old in state.public_moves[:-128]:
                         state.move_positions.pop(old[0], None)

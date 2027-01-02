@@ -37,11 +37,12 @@ internal static partial class TurnValueExperiment
             s.Step++;
         }
     }
+    private record Played(int turn, bool mine, string card);
     private record Request(string deck, string opponentClass, int turn, bool mulligan, int mana, int remaining,
         int enemyHand, Side own, Side enemy, Piece[] hand, Piece[] offers, Move[] allowed, string[] spent, bool validate=false, bool openingCheck=false, string choiceSource=null, string matchId=null, string optionId=null,
         bool observe=false, int timeline=0, Observed[] events=null, string choiceId=null, bool finish=false,
         Dictionary<string,string> gifts=null, string[] inspectCards=null, SimpleMinion[] additions=null,
-        bool inspectDeck=false, bool includeRate=false, bool verifyBranches=false);
+        bool inspectDeck=false, bool includeRate=false, bool verifyBranches=false, Played[] plays=null, int? chefQuest=null);
     private sealed partial class AutoStoneSeatPolicy
     {
         public PlayerTask ChooseWithEndCheck(Game game, List<PlayerTask> legal, out string initialEndVia)
@@ -495,9 +496,16 @@ internal static partial class TurnValueExperiment
                         else p.HandZone.Add(c);
                         ids.Add(c.Id,x.id);
                         SyncTags(c,x);
-                        game.SyncLiveHandCost(c,x.cost);
+                        SyncHand(c,x);
                     }
                     foreach(var card in r.spent) Take(card);
+                    if(r.chefQuest is >=0 and <3)
+                    {
+                        var quest=Take("TLC_EVENT_400") as Spell ??
+                            (Spell)Entity.FromCard(p,ResolveCard("TLC_EVENT_400"));
+                        if(QuestRules.Install(quest)) quest.QuestProgress=r.chefQuest.Value;
+                        else mirror.Gaps.Add("quest_install_failed");
+                    }
                     foreach(var c in pool)
                         if(c.Card.Id!="GAME_005") p.DeckZone.Add(p.SetasideZone.Remove(c));
                     foreach(var c in q.HandZone.ToArray()) q.DeckZone.Add(q.HandZone.Remove(c));
@@ -528,7 +536,41 @@ internal static partial class TurnValueExperiment
                         e.type=="PLAY" && !string.IsNullOrEmpty(e.card) &&
                         TryCard(e.card) is Card card && card.Type!=CardType.HERO_POWER)
                         .OrderBy(e=>e.seq).Select(e=>e.card).ToArray();
-                    game.SyncLiveTurnHistory(ownLastTurnPlayedCards:previous);
+                    var history=(r.plays??[]).Where(e=>e.turn<=r.turn && !string.IsNullOrEmpty(e.card)
+                        && TryCard(e.card) is Card c && c.Type!=CardType.HERO_POWER).ToArray();
+                    // HistoryFacts and PlayHistory are separate upstream stores.
+                    // Rehydrate both without replaying battlecries or drawing cards.
+                    foreach(var entry in history)
+                    {
+                        var actor=entry.mine?p:q;
+                        actor.PlayHistory.Add(new PlayHistoryEntry(TryCard(entry.card)));
+                    }
+                    game.SyncLiveTurnHistory(
+                        ownLastTurnPlayedCards:history.Length==0?previous:history.Where(e=>e.mine && e.turn==r.turn-2).Select(e=>e.card).ToArray(),
+                        earlierOwnPlays:history.Where(e=>e.mine && e.turn<r.turn-2).Select(e=>e.card).ToArray(),
+                        ownPlaysThisTurn:history.Where(e=>e.mine && e.turn==r.turn).Select(e=>e.card).ToArray(),
+                        opponentLastTurnOtherPlayedCards:history.Where(e=>!e.mine && e.turn==r.turn-1).Select(e=>e.card).ToArray());
+                }
+                if(r.chefQuest is >=0 and <3)
+                {
+                    var activeQuest=p.SecretZone.ModernQuests.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400");
+                    if(activeQuest==null && continuing)
+                    {
+                        var original=p.DeckZone.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400");
+                        var quest=(Spell)(original!=null?p.DeckZone.Remove(original):Entity.FromCard(p,ResolveCard("TLC_EVENT_400")));
+                        if(QuestRules.Install(quest)) activeQuest=quest;
+                        else mirror.Gaps.Add("quest_install_failed");
+                    }
+                    if(activeQuest!=null)
+                    {
+                        activeQuest.QuestProgress=r.chefQuest.Value;
+                        if(!QuestRules.HasPlayedQuest(p)) p.PlayHistory.Add(new PlayHistoryEntry(activeQuest.Card));
+                    }
+                }
+                else if(continuing && r.spent.Contains("TLC_EVENT_400"))
+                {
+                    var completed=p.SecretZone.ModernQuests.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400");
+                    if(completed!=null) p.SetasideZone.Add(p.SecretZone.Remove(completed));
                 }
                 if(r.observe) return Save(new {observed=true,sessionId=mirror.Serial,step=session.Step,skipped=mirror.Skipped,gaps=mirror.Gaps.ToArray(),
                     winRate=r.includeRate && mirror.Gaps.Count==0 ? ai.EstimatePercent(game,p,model,trace,true) : null});
@@ -722,7 +764,7 @@ internal static partial class TurnValueExperiment
             var rpcMs=(AutoStoneProfile.RpcTicks-rpcStart)*1000.0/System.Diagnostics.Stopwatch.Frequency;
             var rpcCalls=AutoStoneProfile.Rpcs-callsStart;
             var searchMs=timer.Elapsed.TotalMilliseconds-importMs;
-            var diagnostics=new {winRate,initialEndVia,endRechecked=initialEndVia!=null,importMs,searchMs,rpcMs,rpcCalls,profile,choiceMode,unmatched,verified,legalCount=legal.Count,handIds=p.HandZone.Select(c=>ids.GetValueOrDefault(c.Id)).ToArray(),
+            var diagnostics=new {winRate,playedQuest=QuestRules.HasPlayedQuest(p),chefProgress=p.SecretZone.ModernQuests.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400")?.QuestProgress,initialEndVia,endRechecked=initialEndVia!=null,importMs,searchMs,rpcMs,rpcCalls,profile,choiceMode,unmatched,verified,legalCount=legal.Count,handIds=p.HandZone.Select(c=>ids.GetValueOrDefault(c.Id)).ToArray(),
                 herald=HeraldRules.Count(p),planReuse=search.PlanReuse,recovery=continuing?null:mirror.Recovery,mayContinue=continuing,sessionId=mirror.Serial,step=session.Step,advanced,corrections=mirror.Corrections,skipped=mirror.Skipped,gaps=mirror.Gaps.ToArray(),reused=ai.PlanReuseHits>hits,rejected=ai.PlanReuseMisses>misses};
             session.Legal=legal;
             mirror.Pending=best;
@@ -785,7 +827,18 @@ internal static partial class TurnValueExperiment
                     else if(card.ZonePosition!=i) p.HandZone.Add(p.HandZone.Remove(card),i);
                     ids[card.Id]=x.id;
                     SyncTags(card,x);
-                    if(card.Cost!=x.cost) game.SyncLiveHandCost(card,x.cost);
+                    SyncHand(card,x);
+                }
+            }
+            void SyncHand(IPlayable card, Piece x)
+            {
+                if(card.Cost!=x.cost) game.SyncLiveHandCost(card,x.cost);
+                // Missing log tags default to zero. Require positive health
+                // before applying the observed hand buff to a minion.
+                if(card is Minion && x.maxHp>0)
+                {
+                    card[GameTag.ATK]=x.attack;
+                    card[GameTag.HEALTH]=x.maxHp;
                 }
             }
             void SyncTags(IPlayable entity, Piece piece)

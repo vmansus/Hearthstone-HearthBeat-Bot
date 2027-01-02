@@ -152,6 +152,8 @@ class NativeEngine:
                 device or os.getenv("HB_LOCAL_AI_DEVICE", "auto"),
             )
             self.children.append(gpu)
+            from src.decision_metrics import configure
+            configure("ema1301", DIGEST, profile, self.device)
             adapter = f" · {gpu.adapter}" if self.device == "cuda" and gpu.adapter else ""
             self.device_label = f"{profile.title()} + {self.device.upper()}{adapter}"
             if os.getenv("HS_RECOMMENDATION_SOURCE") == "hearthmagician":

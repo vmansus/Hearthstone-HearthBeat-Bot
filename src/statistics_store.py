@@ -31,7 +31,10 @@ class StatisticsStore:
                     client_key TEXT PRIMARY KEY,gold INTEGER,pass_level INTEGER,track_id INTEGER,
                     gold_updated_at TEXT,pass_updated_at TEXT,observed_at TEXT NOT NULL,
                     errors TEXT NOT NULL,source TEXT NOT NULL);
-                PRAGMA user_version=2;
+                CREATE TABLE IF NOT EXISTS decision_runs(
+                    match_key TEXT PRIMARY KEY,version TEXT,deck_hash TEXT,
+                    rank_before TEXT,rank_after TEXT,metrics TEXT);
+                PRAGMA user_version=3;
             ''')
 
     @contextmanager
@@ -46,18 +49,38 @@ class StatisticsStore:
         finally:db.close()
 
     def begin_game(self,*,match_key,client_key,deck_id,deck_name,hero_class,mode,
-                   opponent_class='',started_at=None,source='automation'):
+                   opponent_class='',started_at=None,source='automation',deck_code=''):
+        from src.app_identity import PRODUCT_VERSION
+        from hashlib import sha256
         with self.connect() as db:
-            db.execute('''INSERT OR IGNORE INTO games(match_key,client_key,deck_id,deck_name,
+            inserted=db.execute('''INSERT OR IGNORE INTO games(match_key,client_key,deck_id,deck_name,
                 hero_class,mode,opponent_class,started_at,source) VALUES(?,?,?,?,?,?,?,?,?)''',
                 (match_key,client_key,str(deck_id),deck_name,hero_class,mode,
                  opponent_class,started_at or utc_now(),source))
 
-    def finish_game(self,match_key,result,finished_at=None):
+            if inserted.rowcount:
+                digest=sha256(deck_code.encode()).hexdigest() if deck_code else None
+                db.execute('INSERT INTO decision_runs(match_key,version,deck_hash,rank_before) VALUES(?,?,?,?)',
+                           (match_key,PRODUCT_VERSION,digest,self._rank(db,match_key)))
+
+    @staticmethod
+    def _rank(db,key):
+        row=db.execute('''SELECT star_level,stars,legend_rank,updated_at FROM ranks
+                          JOIN games USING(client_key,mode) WHERE match_key=?''',(key,)).fetchone()
+        return json.dumps(dict(row)) if row else None
+
+    def capture_rank(self,key):
+        with self.connect() as db:
+            db.execute('UPDATE decision_runs SET rank_after=? WHERE match_key=? AND rank_after IS NULL',
+                       (self._rank(db,key),key))
+
+    def finish_game(self,match_key,result,finished_at=None,metrics=None):
         if result not in ('win','loss','draw'):raise ValueError('Unsupported game result')
         with self.connect() as db:
             cursor=db.execute('UPDATE games SET result=?,finished_at=? WHERE match_key=? AND result IS NULL',
                               (result,finished_at or utc_now(),match_key))
+            if cursor.rowcount and metrics:
+                db.execute('UPDATE decision_runs SET metrics=? WHERE match_key=?',(json.dumps(metrics),match_key))
             return cursor.rowcount==1
 
     def pending_keys(self,client_key):
@@ -78,13 +101,13 @@ class StatisticsStore:
         where='WHERE client_key=?' if client_key else ''
         params=(client_key,) if client_key else ()
         with self.connect() as db:
-            rows=db.execute(f'''SELECT client_key,deck_id,hero_class,mode,
+            rows=db.execute(f'''SELECT client_key,deck_id,hero_class,mode,source,
                 (SELECT g.deck_name FROM games g WHERE g.client_key=games.client_key
-                 AND g.deck_id=games.deck_id AND g.hero_class=games.hero_class AND g.mode=games.mode
+                 AND g.deck_id=games.deck_id AND g.hero_class=games.hero_class AND g.mode=games.mode AND g.source=games.source
                  ORDER BY g.started_at DESC LIMIT 1) AS deck_name,
                 COUNT(result) AS games,SUM(result='win') AS wins,SUM(result='loss') AS losses,
                 SUM(result='draw') AS draws,MAX(finished_at) AS last_played
-                FROM games {where} GROUP BY client_key,deck_id,hero_class,mode
+                FROM games {where} GROUP BY client_key,deck_id,hero_class,mode,source
                 ORDER BY last_played DESC,deck_name''',params).fetchall()
             decks=[]
             for row in rows:

@@ -35,6 +35,11 @@ class StrategyState:
             raw = getattr(log_state.entity_dict.get(entity), "tag_dict", {}).get(tag)
             return int(raw) if str(raw).isdecimal() else fallback
 
+        self.card_plays = [
+            (turn, actor == log_state.my_player_id, card)
+            for turn, actor, card in getattr(log_state, "card_plays", ())
+        ]
+        self.chef_quest = None
         self.public_moves = [
             {"seq": seq, "turn": turn, "mine": actor == log_state.my_player_id,
              "type": kind, "source": src, "target": target,
@@ -83,6 +88,9 @@ class StrategyState:
                     self.choice_gifts[str(entity_id)]=gift.card_id
             if not hasattr(entity, "generate_strategy_entity"):
                 continue
+            if (entity.query_tag("ZONE") == "SECRET" and entity.card_id == "TLC_EVENT_400"
+                    and log_state.is_my_entity(entity)):
+                self.chef_quest = observed_tag(entity_id, "QUEST_PROGRESS", 0)
             if entity.query_tag("ZONE") == "HAND":
                 if log_state.is_my_entity(entity):
                     converted = entity.generate_strategy_entity(
