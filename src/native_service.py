@@ -153,7 +153,12 @@ class NativeEngine:
             )
             self.children.append(gpu)
             adapter = f" · {gpu.adapter}" if self.device == "cuda" and gpu.adapter else ""
-            print(f"本地 AI 推理设备 · {profile.title()} + {self.device.upper()}{adapter}", flush=True)
+            self.device_label = f"{profile.title()} + {self.device.upper()}{adapter}"
+            if os.getenv("HS_RECOMMENDATION_SOURCE") == "hearthmagician":
+                # The desktop worker uses UTF-8. Build probes can use a legacy console.
+                print(f"本地 AI 推理设备 · {self.device_label}", flush=True)
+            else:
+                logging.getLogger(__name__).info("Inference device %s", self.device_label)
             engine = folder / "engine-actions-v4/Experiment.exe"
             if not engine.is_file():
                 engine = folder / "engine-actions-v3/Experiment.exe"

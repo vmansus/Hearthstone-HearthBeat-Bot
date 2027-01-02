@@ -170,7 +170,9 @@ class MappingTest(unittest.TestCase):
 
         from src.native_service import StartupDependencyError, inference_server
 
-        with TemporaryDirectory() as temp, patch("src.native_service.Child") as child:
+        with TemporaryDirectory() as temp, patch("src.native_service.Child") as child, patch(
+            "src.cuda_runtime.installed", return_value=None
+        ):
             root = Path(temp)
             ckpt = root / "weights.pt"
             cpu = Mock()
