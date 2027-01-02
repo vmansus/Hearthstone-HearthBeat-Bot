@@ -129,13 +129,39 @@ internal static partial class TurnValueExperiment
                 tags.Add(new(GameTag.TAUNT,1));
                 tags.Add(new(GameTag.CARDRACE,(int)Race.BEAST));
             }
+            if(id is "DEEP_027" or "DEEP_027t")
+            {
+                tags.Add(new(GameTag.TAUNT,1));
+                tags.Add(new(GameTag.CARDRACE,(int)Race.ELEMENTAL));
+            }
+            if(id=="GDB_851") tags.Add(new(GameTag.SPELL_SCHOOL,1));
+            if(id=="GDB_851e") tags.Add(new(GameTag.DORMANT_AWAKEN_CONDITION_ENCHANT,1));
             if(id=="TTN_955") tags.Add(new(GameTag.SPELL_SCHOOL,4));
             if(hp>0) { tags.Add(new(GameTag.ATK,atk)); tags.Add(new(GameTag.HEALTH,hp)); }
-            var definition=new Card(id,dbf,tags.ToArray(),new(),[],[],true){Implemented=true};
+            var requirements=new Dictionary<PlayReq,int>();
+            if(id=="GDB_851b")
+            {
+                requirements[PlayReq.REQ_TARGET_TO_PLAY]=0;
+                requirements[PlayReq.REQ_MINION_TARGET]=0;
+                requirements[PlayReq.REQ_ENEMY_TARGET]=0;
+            }
+            var definition=new Card(id,dbf,tags.ToArray(),requirements,[],[],true){Implemented=true};
             if(power!=null) definition.Power=power;
             Cards.LiveExtras.Add(id,definition);
             Cards.LiveAssets.Add(dbf,definition);
         }
+        Add("DEEP_027a",102428,CardType.SPELL,4,new Power {PowerTask=SabberStoneCore.Tasks.ComplexTask.Create(
+            new RandomTask(2,EntityType.HAND),new DiscardTask(EntityType.STACK))});
+        Add("DEEP_027b",102430,CardType.SPELL,4,new Power {PowerTask=new ManaCrystalEmptyTask(-1)});
+        Add("DEEP_027",102427,CardType.MINION,4,atk:6,hp:8,parent:true);
+        Add("DEEP_027t",102431,CardType.MINION,4,atk:6,hp:8);
+        Add("GDB_851e",113435,CardType.ENCHANTMENT,0,new Power {Enchant=new Enchant()});
+        Add("GDB_851a",113436,CardType.SPELL,2,new Power {PowerTask=SabberStoneCore.Tasks.ComplexTask.Create(
+            new RandomTask(2,EntityType.OP_MINIONS),new DamageTask(2,EntityType.STACK,true))});
+        Add("GDB_851b",114206,CardType.SPELL,2,new Power {PowerTask=new CustomTask((g,c,s,t,stack)=>{
+            if(t is Minion m && m.Controller==c.Opponent) DormantRules.Make(m,2,"GDB_851e",s);
+        })});
+        Add("GDB_851",110891,CardType.SPELL,2,parent:true);
         Add("RLK_654t",86175,CardType.MINION,3,atk:3,hp:3);
         Add("RLK_654a",86224,CardType.SPELL,5,new Power {PowerTask=new ArmorTask(12)});
         Add("RLK_654b",86225,CardType.SPELL,5,new Power {PowerTask=new SummonTask("RLK_654t",2)});
@@ -997,7 +1023,7 @@ internal static partial class TurnValueExperiment
                 {
                     var move=Describe(task);
                     if(!(move.kind=="prepare" || (move.kind=="play" &&
-                        (task.Source.Card.Id is "JAIL_101" or "ULD_292" or "DMF_061" or "TTN_955" or "RLK_654" || task.ActionTarget is Minion {CantBeTargetedBySpells:true})))) continue;
+                        (task.Source.Card.Id is "JAIL_101" or "ULD_292" or "DMF_061" or "TTN_955" or "RLK_654" or "DEEP_027" or "GDB_851" || task.ActionTarget is Minion {CantBeTargetedBySpells:true})))) continue;
                     var copy=game.CloneExact();
                     var actor=copy.CurrentPlayer;
                     var card=copy.IdEntityDic[task.Source.Id];
@@ -1007,6 +1033,8 @@ internal static partial class TurnValueExperiment
                     var countBefore=actor.BoardZone.Count;
                     var beforeHand=actor.HandZone.Count;
                     var beforeArmor=actor.Hero.Armor;
+                    var crystals=actor.BaseMana;
+                    var wounds=actor.Opponent.BoardZone.OfType<Minion>().Sum(t=>t.Damage);
                     var spellCosts=actor.HandZone.OfType<Spell>().Where(t=>t.Id!=card.Id && t.Cost>0)
                         .ToDictionary(t=>t.Id,t=>t.Cost);
                     var statsBefore=card is Minion unit ? (unit.AttackDamage,unit.BaseHealth) : (0,0);
@@ -1023,9 +1051,13 @@ internal static partial class TurnValueExperiment
                             !actor.BoardZone.OfType<Minion>().Any(x=>x.Id!=body.Id && x.Card.Id==body.Card.Id &&
                                 x.AttackDamage==body.AttackDamage && x.BaseHealth==body.BaseHealth)))))
                         throw new Exception($"surger_effect_missing {move.choose} {statsBefore} -> {body.AttackDamage}/{body.BaseHealth} {countBefore}->{actor.BoardZone.Count}");
-                    if(move.choose is "DMF_061a" or "DMF_061b" or "TTN_955A" or "TTN_955B" or "RLK_654a" or "RLK_654b")
+                    if(move.choose is "DMF_061a" or "DMF_061b" or "TTN_955A" or "TTN_955B" or "RLK_654a" or "RLK_654b" or "DEEP_027a" or "DEEP_027b" or "GDB_851a" or "GDB_851b")
                     {
                         bool applied=move.choose switch {
+                            "DEEP_027a"=>actor.HandZone.Count==beforeHand-3,
+                            "DEEP_027b"=>actor.BaseMana==crystals-1,
+                            "GDB_851a"=>actor.Opponent.BoardZone.OfType<Minion>().Sum(t=>t.Damage)==wounds+4,
+                            "GDB_851b"=>victim is Minion asleep && asleep.IsDormant && DormantRules.TurnsRemaining(asleep)==2,
                             "DMF_061a"=>actor.HandZone.Count==beforeHand,
                             "DMF_061b"=>actor.BoardZone.Count==countBefore+2 &&
                                 actor.BoardZone.Any(t=>t.Card.Id=="DMF_061t2"),

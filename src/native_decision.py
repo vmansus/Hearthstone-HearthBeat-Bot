@@ -575,6 +575,15 @@ class NativePolicy:
             self._cached_source = self.decision_source
             self._cached_estimate = None
             return result
+        # The pinned simulator has no Forge task. Preserve the full hand and
+        # explicitly reserve this action for the executor if search would pass.
+        forge = next((m for m in allowed if m["kind"] == "forge"), None)
+        if forge and coverage and not missing:
+            count(match, external_forge=1)
+            ordinary = [m for m in allowed if m["kind"] != "forge"]
+            if not any(m["kind"] != "end" for m in ordinary):
+                return fallback(set(), forge)
+            request = dict(request, allowed=ordinary)
         reduced = coverage.reduced_hand(request, missing) if missing else None
         if reduced:
             count(match, reduced=1)
@@ -639,6 +648,8 @@ class NativePolicy:
               token_bindings=info.get("tokenBindings") or 0,
               reply_draws=result.get("replyDraws") or 0, reused=int(bool(info.get("reused"))),
               rejected=int(bool(info.get("rejected"))), search_ms=round(info.get("searchMs") or 0))
+        if forge and coverage and not missing and result.get("kind") == "end":
+            return fallback(set(), forge)
         if cenarius and info.get("choiceMode") == "generic":
             # No suspended battlecry after a cold import. Generic discovery
             # adds a card to hand, which is not this effect.
@@ -652,7 +663,7 @@ class NativePolicy:
             return fallback(missing)
         if request.get("includeRate"):
             valid = (
-                not missing
+                not missing and not forge
                 and not info.get("gaps")
                 and not info.get("unmatched")
                 and not info.get("recovery")

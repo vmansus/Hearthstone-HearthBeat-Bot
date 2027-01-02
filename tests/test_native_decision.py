@@ -402,6 +402,29 @@ class NativeTests(unittest.TestCase):
         )
         return result[0]
 
+    def test_historical_guardian_and_ray_effects(self):
+        frame = self.warlock_frame("guardian-and-ray")
+        frame.update(verifyBranches=True, remaining=8, mana=8, turn=16)
+        frame["own"]["board"] = []
+        frame["enemy"]["board"] = [
+            dict(id=i, card="JAIL_507", attack=4, maxHp=8, damage=0) for i in ("70","71")
+        ]
+        frame["hand"] = [
+            {"id":"51", "card":"DEEP_027", "cost":3},
+            {"id":"52", "card":"GDB_851", "cost":1},
+            {"id":"53", "card":"EX1_178", "cost":6},
+        ]
+        frame["allowed"] = [
+            dict(kind="play",source=source,target=target,choose=branch)
+            for source,target,branch in [
+                ("51","","DEEP_027a"), ("51","","DEEP_027b"),
+                ("52","","GDB_851a"), ("52","70","GDB_851b"), ("52","71","GDB_851b")
+            ]
+        ] + [dict(kind="end",source="",target="",choose="")]
+        diag=self.engine.request(frame)["diagnostics"]
+        self.assertEqual(diag["unmatched"], [])
+        self.assertEqual(len(diag["verified"]), 5)
+
     def test_historical_druid_branch_effects(self):
         frame = self.warlock_frame("historical-effects")
         frame.update(verifyBranches=True, remaining=8, mana=8, turn=16)

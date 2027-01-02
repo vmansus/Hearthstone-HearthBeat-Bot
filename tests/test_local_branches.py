@@ -159,6 +159,31 @@ class LocalBranches(unittest.TestCase):
         self.assertEqual(p.request(dict(request,allowed=[{"kind":"end"},{"kind":"play"}]))["kind"],"play")
         p.coverage.fallback.assert_called_once()
 
+    def test_forge_keyword_only_when_distinct_from_cast(self):
+        from types import SimpleNamespace as NS
+        from src.live_policy import normalize_options
+        state = NS(my_hero=None, my_minions=[], oppo_hero=None, oppo_minions=[],
+                   my_locations=[], my_hero_power=None, my_last_mana=2,
+                   my_hand_cards=[NS(entity_id=185,card_id="DEEP_027",current_cost=3)])
+        ui = dict(options=[dict(type="POWER",entity_id="185",error="NONE",targets=[])])
+        self.assertEqual(normalize_options(state,ui)["options"][0]["type"], "FORGE")
+        state.my_last_mana=3
+        self.assertEqual(normalize_options(state,ui)["options"][0]["type"], "POWER")
+
+    def test_forge_remains_available_when_simulator_would_pass(self):
+        p=NativePolicy.__new__(NativePolicy)
+        p.pending=None
+        p.engine=Mock()
+        p.coverage=Mock()
+        p.coverage.inspect.return_value=set()
+        p.coverage.fallback.side_effect=lambda request,missing,preferred:preferred
+        p.engine.request.return_value={"kind":"end"}
+        forge={"kind":"forge","source":"185"}
+        packet=dict(allowed=[{"kind":"end"},forge,{"kind":"play"}],hand=[{"id":"185"}])
+        self.assertEqual(p.request(packet),forge)
+        self.assertNotIn(forge,p.engine.request.call_args.args[0]["allowed"])
+        self.assertEqual(len(packet["allowed"]),3)
+
     def test_recovery(self):
         p = NativePolicy.__new__(NativePolicy)
         p.engine = Mock()
