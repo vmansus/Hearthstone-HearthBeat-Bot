@@ -1225,6 +1225,7 @@ internal static partial class TurnValueExperiment
                     h.HeroPower[GameTag.COST]=power.cost;
                 }
                 var zone=player.BoardZone;
+                bool changedBoard=false;
                 void Retire(IPlayable obj)
                 {
                     if(obj is Minion m) player.SetasideZone.Add(zone.Remove(m));
@@ -1236,6 +1237,7 @@ internal static partial class TurnValueExperiment
                     if(index>=0 && index<side.board.Length && side.board[index].card==item.Card.Id &&
                         (!ids.TryGetValue(item.Id,out var cid) || cid==side.board[index].id)) continue;
                     if(ids.TryGetValue(item.Id,out var mapped) && side.board.Any(x=>x.id==mapped && x.card==item.Card.Id)) continue;
+                    changedBoard=true;
                     Retire(item);
                     mirror.Corrections++;
                 }
@@ -1246,6 +1248,7 @@ internal static partial class TurnValueExperiment
                         ?? zone.Slots.FirstOrDefault(o=>!ids.ContainsKey(o.Id) && o.Card.Id==x.card);
                     if(c==null || c.ZonePosition!=i)
                     {
+                        changedBoard=true;
                         if(c==null) c=Entity.FromCard(player,ResolveCard(x.card));
                         else if(c is Minion moved) zone.Remove(moved);
                         else zone.Remove((BoardObject)c);
@@ -1265,7 +1268,6 @@ internal static partial class TurnValueExperiment
                     {
                         c[GameTag.HEALTH]=x.maxHp;
                         c[GameTag.DAMAGE]=x.damage;
-                        c[GameTag.ATK]=Math.Max(0,x.attack-(minion.AuraEffects?.ATK??0));
                         c[GameTag.FROZEN]=x.frozen;
                         c[GameTag.TAUNT]=x.taunt;
                         c[GameTag.DIVINE_SHIELD]=x.shield;
@@ -1275,6 +1277,13 @@ internal static partial class TurnValueExperiment
                         game.SyncLiveMinionReadiness(minion,x.exhausted,x.turns,x.attacks);
                     }
                 }
+                // Reordered, added and removed aura sources take effect lazily.
+                // Settle them before deriving base ATK, without advancing a turn.
+                if(changedBoard && game.Auras.Count>0) game.AuraUpdate();
+                foreach(var body in zone.Slots)
+                    if(body is Minion minion && ids.TryGetValue(body.Id,out var liveId) &&
+                        side.board.FirstOrDefault(x=>x.id==liveId) is Piece live)
+                        body[GameTag.ATK]=Math.Max(0,live.attack-(minion.AuraEffects?.ATK??0));
                 // Client ATK is the displayed total. Character.AttackDamage adds
                 // the live aura again on read, and Hero adds its active weapon.
                 int weaponAttack=game.CurrentPlayer==player ? h.Weapon?.AttackDamage??0 : 0;

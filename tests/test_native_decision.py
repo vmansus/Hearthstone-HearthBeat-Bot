@@ -855,6 +855,14 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["heroAttack"], 1)
         self.assertEqual(result["kind"], "attack")
 
+        # A snapshot can arrive without a simulated play (e.g. after a rewind).
+        frame.update(matchId="spiderling-import", optionId="3")
+        self.assertEqual(self.engine.request(frame)["diagnostics"]["heroAttack"], 1)
+        own["board"] = []
+        own["hero"]["attack"] = 0
+        frame.update(optionId="4", allowed=frame["allowed"][1:])
+        self.assertEqual(self.engine.request(frame)["diagnostics"]["heroAttack"], 0)
+
     def test_strict_plan_reuse(self):
         s, ui = fixture()
         s.oppo_hero.health = 30
