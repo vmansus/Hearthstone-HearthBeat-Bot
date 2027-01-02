@@ -374,6 +374,26 @@ class DesktopApp:
             self.root.after(250, self._poll)
             self.root.after(1000, self._tick_schedule)
 
+    def _prepare_acceleration(self):
+        if self.recommendation_source.get() != "本地 AI" or getattr(self, "_cuda_started", False):
+            return
+        self._cuda_started = True
+        def prepare_background():
+            from src.cuda_runtime import gpu_name, prepare
+            def report(message):
+                self.events.put(("cuda", message))
+            try:
+                name = gpu_name()
+                if not name:
+                    report("未检测到兼容显卡或驱动 · CPU")
+                    return
+                report(f"{name} · 检查 CUDA")
+                prepare(report)
+                report(f"CUDA 已就绪 · {name} · 下次启动任务生效")
+            except Exception as exc:
+                report(f"CUDA 准备失败 · 使用 CPU ({type(exc).__name__})")
+        threading.Thread(target=prepare_background,daemon=True).start()
+
     def _build_natural_page(self,notebook):
         from src.desktop_design import build_natural_page
         build_natural_page(self,notebook,EMOTE_LABELS)
@@ -680,6 +700,9 @@ class DesktopApp:
                    PYTHONIOENCODING="utf-8")
         selected = getattr(self,'start_source',
                            RECOMMENDATION_SOURCES[self.recommendation_source.get()])
+        self._actual_device = ""
+        if selected == "hearthmagician" and hasattr(self, "ai_device"):
+            self.ai_device.set(getattr(self, "_cuda_status", "正在启动本地 AI"))
         env['HS_SELECTED_RECOMMENDATION_SOURCE'] = selected
         env['EMBERARK_LOG_LEVEL'] = 'INFO'
         try:
@@ -940,7 +963,14 @@ class DesktopApp:
             except queue.Empty:
                 break
             if kind == "log":
+                if value.startswith("本地 AI 推理设备 · "):
+                    self._actual_device = value.split(" · ",1)[1]
+                    self.ai_device.set(self._actual_device)
                 self._append(value)
+            elif kind == "cuda":
+                self._cuda_status = value
+                actual = getattr(self, "_actual_device", "")
+                self.ai_device.set(actual + "\n" + value if actual and "CPU" in actual else actual or value)
             elif kind == "telegram":
                 self._telegram_call("event", *value)
             elif kind == 'update':
