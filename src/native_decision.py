@@ -82,7 +82,7 @@ JADE_IDS = {f"JAIL_504tt{n}": f"CFM_712_t{n}" for n in ("01", "04", "07", "20")}
 
 
 def model_id(card_id):
-    if card_id == "CS2_101t7":
+    if card_id in ("CS2_101t2", "CS2_101t4", "CS2_101t7"):
         return "CS2_101t"  # Silver Hand Recruit cosmetic variant
     if card_id and card_id.startswith("HERO_"):
         return hero_defaults()[1].get(card_id, card_id)
@@ -219,7 +219,7 @@ def candidates(state, ui):
                 "attack",
                 "hero_attack" if zone == "target-hero" else "minion_attack",
             )
-        elif typ in ("TRADE", "PREPARE"):
+        elif typ in ("TRADE", "PREPARE", "FORGE"):
             kind = name = typ.lower()
         elif typ == "OLD_GOD":
             kind, name = "activate", "common_action"
@@ -570,6 +570,15 @@ class NativePolicy:
                 result = self.engine.request(reduced or request)
         except ValueError as exc:
             reason = str(exc).removeprefix("Exception: ")
+            if (coverage and request.get("allowed") and
+                    reason.startswith(("unmatched_legal_actions", "no_matching_actions",
+                                       "SerializationException: Invalid history facts snapshot"))):
+                # Keep branch identities for the executor. A rejected but known
+                # card must still use the branch evaluator, not enumeration order.
+                sources = {m["source"] for m in request["allowed"]
+                           if m.get("kind") == "play" and m.get("choose")}
+                failed = {c["card"] for c in request.get("hand", []) if c["id"] in sources}
+                return fallback(missing | failed)
             if coverage and (
                 reason.startswith(("unmatched_legal_actions", "no_matching_actions"))
                 or (reduced and reason.startswith("KeyNotFoundException:"))

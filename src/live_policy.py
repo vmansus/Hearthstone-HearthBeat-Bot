@@ -21,6 +21,7 @@ HAND_PLAY = {
     "CHOOSE_ONE_OPTION",
 }
 DECK_ACTIONS = {
+    "FORGE": "FORGE",
     "TRADE": "TRADE",
     "TRADE_CARD": "TRADE",
     "TRADEABLE": "TRADE",

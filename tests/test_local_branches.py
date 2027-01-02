@@ -112,6 +112,30 @@ class LocalBranches(unittest.TestCase):
         self.assertEqual(p.engine.request.call_count, 5)
         self.assertEqual(model_id("CS2_101t7"), "CS2_101t")
 
+    def test_legal_branch_after_search_error(self):
+        from src.card_compatibility import CardCoverage
+        from src.native_decision import model_id
+        for suffix in ('2','4','7'):
+            self.assertEqual(model_id('CS2_101t'+suffix),'CS2_101t')
+        p = NativePolicy.__new__(NativePolicy)
+        p.engine = Mock()
+        p.pending = None
+        p.coverage = CardCoverage.__new__(CardCoverage)
+        p.coverage.inspect = lambda req:set()
+        p.coverage.save = lambda:None
+        p.coverage.report = {'fallbacks':[]}
+        p.coverage.cards = {}
+        for error in ('Exception: unmatched_legal_actions 608',
+                      'SerializationException: Invalid history facts snapshot. 33'):
+            p.engine.request.side_effect = ValueError(error)
+            for base in ('EX1_154','AT_037'):
+                legal = [dict(kind='play',source='171',target=t,choose=base+'a') for t in ('10','46')]
+                req = dict(remaining=3, hand=[dict(id='171',card='CORE_'+base,cost=2)],
+                           own=dict(board=[dict(id='10',card='A',maxHp=1)]),
+                           enemy=dict(board=[dict(id='46',card='B',maxHp=2)]),
+                           allowed=[dict(kind='end',source='',target='',choose='')]+legal)
+                self.assertEqual(p.request(req),legal[1])
+
     def test_partial_hand_not_end(self):
         p = NativePolicy.__new__(NativePolicy)
         p.pending = None

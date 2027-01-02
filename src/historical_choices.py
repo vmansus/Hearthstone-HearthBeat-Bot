@@ -69,6 +69,7 @@ class Position:
 # server response (draw, discover, random generation, delayed effects, etc.).
 # Each pair explicitly names the card's real suffixes, not button positions.
 PAIRS = {
+    "AT_037": ("a", "b"),
     "AV_295": ("a", "b"),
     "DED_001": ("a", "b"),
     "DEEP_027": ("a", "b"),
@@ -249,6 +250,14 @@ def choose(request, missing, cards):
         n = len(units)
         draw = 4 if len(hand) < 10 else 1
         hurt = hero.get("damage", 0)
+        if branch == "AT_037a":
+            if not target:
+                return -1
+            if t == foe.get("id") and 0 < hp(foe) <= 2:
+                return 1000
+            return 12 if victim and hp(victim) <= 2 and not victim.get("shield") else 2
+        if branch == "AT_037b":
+            return 3 * min(2, space)
         if branch in ("EX1_154a", "EX1_154b", "ONY_018t2"):
             if not target:
                 return -1

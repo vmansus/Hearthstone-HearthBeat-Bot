@@ -294,7 +294,7 @@ class CardCoverage:
                     ):
                         return 2
                     return 4
-                if kind in ("activate", "power", "trade", "prepare"):
+                if kind in ("activate", "power", "trade", "prepare", "forge"):
                     return 3
                 if kind == "play" and src in hand:
                     return 5
