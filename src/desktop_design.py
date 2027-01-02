@@ -295,6 +295,8 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
     app.source_combo.pack(fill="x")
     hint=ttk.Label(settings,style="CardMuted.TLabel",wraplength=248)
     hint.pack(anchor="w",pady=(5,8))
+    app.ai_device=tk.StringVar(value="启动任务后显示推理设备")
+    device_label=ttk.Label(settings,style="CardMuted.TLabel",wraplength=248,textvariable=app.ai_device)
     box_options=ttk.Frame(settings,style="Card.TFrame")
     app.box_mode=tk.StringVar(value="OCR 识别" if app.saved_box_mode=="ocr" else "盒子通讯直读")
     app.box_mode_combo=ttk.Combobox(box_options,textvariable=app.box_mode,state="readonly",
@@ -312,8 +314,12 @@ def build_desktop(app, EMOTE_LABELS, RECOMMENDATION_SOURCES):
         app.decision_source.set("本地 AI" if local else "炉石盒子")
         if local:
             box_options.pack_forget()
-            hint.configure(text="本地 AI 仅支持标准模式，无需盒子。低胜率投降使用模型估算的我方胜率。下次启动生效。")
+            device_label.pack(anchor="w",after=hint)
+            if not app.preview:
+                app.root.after_idle(app._prepare_acceleration)
+            hint.configure(text="仅标准模式 · 胜率由模型估算。兼容显卡首次下载约 3.27 GB。")
         else:
+            device_label.pack_forget()
             app.box_mode.set(current)
             box_options.pack(fill="x",after=hint)
             hint.configure(text="请启动炉石盒子并开启推荐。下次启动生效。")

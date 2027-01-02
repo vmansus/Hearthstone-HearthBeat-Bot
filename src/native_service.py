@@ -18,6 +18,7 @@ from src.startup_dependencies import StartupDependencyError
 class Child:
     def __init__(self, folder, cmd):
         self.lines = queue.Queue()
+        self.adapter = ""
         self.tail = deque(maxlen=3)
         self.process = subprocess.Popen(
             cmd,
@@ -56,6 +57,8 @@ class Child:
                 raise StartupDependencyError(
                     "原生引擎已退出 " + " ".join(self.tail)[-600:]
                 )
+            if line.startswith("HB_ADAPTER "):
+                self.adapter = line[11:][:100]
             if line.startswith(prefix):
                 return line[len(prefix) :]
             self.tail.append(line)
@@ -73,8 +76,11 @@ def inference_server(folder, checkpoint, device):
     if device not in ("auto", "cpu", "cuda"):
         raise ValueError("unknown local AI device")
     bundled = folder / "python.exe"
-    overlay = (folder / "cuda/torch/lib/torch_cuda.dll").is_file()
-    has_cuda = overlay or (folder / "torch/lib/torch_cuda.dll").is_file()
+    from src.cuda_runtime import installed
+    overlay = folder / "cuda"
+    if not (overlay / "torch/lib/torch_cuda.dll").is_file():
+        overlay = installed() if device != "cpu" else None
+    has_cuda = overlay is not None or (folder / "torch/lib/torch_cuda.dll").is_file()
     devices = (
         ("cuda", "cpu")
         if device == "auto" and has_cuda
@@ -85,12 +91,14 @@ def inference_server(folder, checkpoint, device):
         try:
             # Keep the CPU runtime separate even when CUDA initialization fails.
             entry = ["exp/autostone_gpu_server.py"]
-            if backend == "cuda" and overlay:
+            if backend == "cuda":
                 entry = [
                     "-c",
                     (
-                        "import sys, runpy, pathlib; "
-                        "sys.path.insert(0, str(pathlib.Path('cuda').resolve())); "
+                        "import sys, runpy; "
+                        + (f"sys.path.insert(0, {str(overlay.resolve())!r}); " if overlay else "")
+                        + "import torch; "
+                        "print('HB_ADAPTER', torch.cuda.get_device_name(0), flush=True); "
                         "runpy.run_path('exp/autostone_gpu_server.py', run_name='__main__')"
                     ),
                 ]
@@ -144,9 +152,8 @@ class NativeEngine:
                 device or os.getenv("HB_LOCAL_AI_DEVICE", "auto"),
             )
             self.children.append(gpu)
-            logging.getLogger(__name__).info(
-                "本地 AI 推理设备 %s，搜索档位 %s", self.device, profile
-            )
+            adapter = f" · {gpu.adapter}" if self.device == "cuda" and gpu.adapter else ""
+            print(f"本地 AI 推理设备 · {profile.title()} + {self.device.upper()}{adapter}", flush=True)
             engine = folder / "engine-actions-v4/Experiment.exe"
             if not engine.is_file():
                 engine = folder / "engine-actions-v3/Experiment.exe"
