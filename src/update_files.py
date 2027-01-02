@@ -111,7 +111,45 @@ def write_download(stream,entry,target):
 
 
 @contextmanager
-def assemble(data,index,index_digest,current_application,range_reader,progress=lambda value:None):
+def verified_delta(opener, size, checksum, progress):
+    """Download the only payload once, bound it to its release before extracting."""
+    import tempfile
+    import zipfile
+
+    if type(size) is not int or not 0 < size <= MAX_FILE or not HEX.fullmatch(checksum):
+        raise ValueError("Invalid delta metadata")
+    with tempfile.TemporaryFile() as output:
+        received = 0
+        actual = hashlib.sha256()
+        with opener() as response:
+            for chunk in iter(lambda: response.read(512 * 1024), b""):
+                received += len(chunk)
+                if received > size:
+                    raise ValueError("Oversized delta")
+                output.write(chunk)
+                actual.update(chunk)
+                progress(received * 85 // size)
+        if received != size or actual.hexdigest() != checksum:
+            raise ValueError("Delta checksum mismatch")
+        output.seek(0)
+        with zipfile.ZipFile(output) as archive:
+            yield archive
+
+
+def patch_members(archive,index):
+    by_name={entry["path"]:entry for entry in index["files"]}
+    names=set()
+    for item in archive.infolist():
+        entry=by_name.get(item.filename)
+        if (not entry or item.filename in names or item.file_size!=entry["size"]
+                or item.compress_type not in (0,8) or item.flag_bits & 1):
+            raise ValueError("Unexpected delta member")
+        names.add(item.filename)
+    return names
+
+
+@contextmanager
+def assemble(data,index,index_digest,current_application,range_reader,progress=lambda value:None,*,patch=None):
     """Yield a verified temporary cache; caller may probe it before committing it."""
     validate_index(index)
     if not HEX.fullmatch(index_digest):raise ValueError('Invalid index hash')
@@ -127,6 +165,10 @@ def assemble(data,index,index_digest,current_application,range_reader,progress=l
     if not source.is_dir():raise ValueError('No existing runtime is available for file reuse')
     if shutil.disk_usage(packages).free < sum(e['size'] for e in index['files'])+64*1024**2:
         raise OSError('增量准备所需磁盘空间不足')
+    legacy_download=None
+    members=patch_members(patch,index) if patch is not None else set()
+    if patch is not None:
+        stats['downloaded_bytes']=patch.fp.seek(0,2)
     temporary=packages/('.delta-staging-'+uuid.uuid4().hex)
     temporary.mkdir(exist_ok=False)
     try:
@@ -141,15 +183,29 @@ def assemble(data,index,index_digest,current_application,range_reader,progress=l
                 # unexpectedly modified by the new version later.
                 shutil.copy2(old,target)
                 stats['reused_files']+=1;stats['reused_bytes']+=entry['size']
-            elif entry['compressed_size']:
-                with range_reader(entry['offset'],entry['compressed_size']) as stream:
-                    stats['downloaded_bytes']+=write_download(stream,entry,target)
+            elif patch is not None:
+                if entry['path'] not in members:
+                    raise ValueError('Missing or damaged base file')
+                with patch.open(entry['path']) as stream:
+                    write_download(stream,dict(entry,method=0,compressed_size=entry['size']),target)
                 stats['downloaded_files']+=1
+            elif entry['compressed_size']:
+                # Legacy releases have no patch. A single changed file can
+                # still use one range. Never loop over a list of requests.
+                if legacy_download is not None:
+                    raise ValueError('旧版发行包缺少批量差分文件')
+                legacy_download=entry,target
             else:
                 target.write_bytes(b'')
                 if not matches(target,entry):raise ValueError('Invalid empty update member')
-            progress(number*100//len(index['files']))
+            progress(85+number*14//len(index['files']) if patch is not None else number*90//len(index['files']))
+        if legacy_download is not None:
+            entry,target=legacy_download
+            with range_reader(entry['offset'],entry['compressed_size']) as stream:
+                stats['downloaded_bytes']=write_download(stream,entry,target)
+            stats['downloaded_files']=1
         verify_tree(temporary,index)
+        progress(100)
         yield temporary,final,stats
     finally:
         if temporary.exists():

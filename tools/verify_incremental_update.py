@@ -1,5 +1,5 @@
 """Hosted CI: reconstruct the actual runtime, load OCR, and hand off its frozen GUI."""
-from contextlib import contextmanager
+from tools.build_delta import build_delta
 import hashlib
 import io
 import json
@@ -26,7 +26,7 @@ def verify_incremental_update(root,data,exe,application,version,artifacts):
     for entry in index['files']:
         relative=Path(*entry['path'].split('/')[1:]);target=baseline/relative
         target.parent.mkdir(parents=True,exist_ok=True)
-        if str(relative)=='EmberArk.exe':target.write_bytes(b'previous-gui')
+        if str(relative) in ('EmberArk.exe','EmberArkWorker.exe'):target.write_bytes(b'previous-gui')
         else:
             try:os.link(application/relative,target)
             except OSError:shutil.copy2(application/relative,target)
@@ -37,6 +37,18 @@ def verify_incremental_update(root,data,exe,application,version,artifacts):
         files={exe_name:sha256(exe),'update-manifest.json':hashlib.sha256(raw).hexdigest(),
             'update-files.zip':index['payload_sha256']},
         sizes={'update-manifest.json':len(raw),'update-files.zip':payload.stat().st_size})
+    import tempfile
+    old=json.loads(raw)
+    old['version']='0.3.0-rc9'
+    for entry in old['files']:
+        if entry['path'] in ('EmberArk/EmberArk.exe','EmberArk/EmberArkWorker.exe'):
+            entry['sha256']=hashlib.sha256(b'previous-gui').hexdigest()
+    with tempfile.TemporaryDirectory(dir=data) as directory:
+        # Keep the synthetic test patch outside the publication directory.
+        patch=build_delta(artifacts,old,index,output=Path(directory))
+        body=patch.read_bytes()
+        manifest['files'][patch.name]=sha256(patch)
+        manifest['sizes'][patch.name]=len(body)
     outer=json.dumps(manifest).encode()
     def asset(name,content):return dict(name=name,size=len(content),digest='sha256:'+hashlib.sha256(content).hexdigest(),browser_download_url=base+name)
     release=UpdateRelease(version,'a'*40,dict(name=exe_name,size=Path(exe).stat().st_size,
@@ -47,14 +59,12 @@ def verify_incremental_update(root,data,exe,application,version,artifacts):
         def open(self,url):
             if url==base+'release-manifest.json':return io.BytesIO(outer)
             if url==base+'update-manifest.json':return io.BytesIO(raw)
+            if url==base+patch.name:
+                self.requested.append(url)
+                return io.BytesIO(b'bad' if self.corrupt else body)
             raise AssertionError('Unexpected full asset request')
-        @contextmanager
-        def range_open(self,url,start,length,total):
-            if url!=base+'update-files.zip' or total!=payload.stat().st_size:raise AssertionError('Unbound payload range')
-            self.requested.append((start,length))
-            with payload.open('rb') as source:
-                source.seek(start);content=source.read(length)
-            yield io.BytesIO(b'corrupt-member' if self.corrupt else content)
+        def range_open(self,*args):
+            raise AssertionError('Unexpected per-file request')
     transport=LocalRanges()
     service=UpdateService(data,'0.3.0-rc9',transport,current_application=baseline)
     # The full frozen-handoff probe has already cached this exact EXE. Inject
@@ -70,10 +80,9 @@ def verify_incremental_update(root,data,exe,application,version,artifacts):
     if list((data/'packages').glob('.delta-staging-*')):raise AssertionError('Failed delta left partial files')
     transport.corrupt=False;transport.requested.clear()
     staged=service.prepare(release)
-    expected=next(e for e in index['files'] if e['path']=='EmberArk/EmberArk.exe')
-    if transport.requested!=[(expected['offset'],expected['compressed_size'])]:raise AssertionError('Unchanged files were downloaded')
+    if transport.requested!=[base+patch.name]:raise AssertionError('Expected a single patch transfer')
     stats=staged['transfer']
-    if (stats['downloaded_files']!=1 or stats['reused_files']!=len(index['files'])-1
+    if (stats['downloaded_files']!=2 or stats['reused_files']!=len(index['files'])-2
             or stats['downloaded_bytes']>=payload.stat().st_size):raise AssertionError('Incremental transfer accounting failed')
     if not any(e['path'].startswith('EmberArk/ocr_models/') for e in index['files']):raise AssertionError('No OCR models to reuse')
     if (baseline/'EmberArk.exe').read_bytes()!=b'previous-gui':raise AssertionError('Running baseline was modified')

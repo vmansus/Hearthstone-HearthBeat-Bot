@@ -328,8 +328,25 @@ class UpdateService:
         try:
             temporary.write_bytes(raw);os.replace(temporary,index_path)
         finally:temporary.unlink(missing_ok=True)
-        def ranges(start,length):return self.transport.range_open(base+'update-files.zip',start,length,payload_size)
-        with assemble(self.data,index,checksum,self.application,ranges,progress) as (pending,final,stats):
+        from contextlib import ExitStack
+        from src.update_files import verified_delta
+        version_key(self.current)
+        name='update-from-'+self.current+'.zip'
+        with ExitStack() as stack:
+            patch=None
+            cached=self.data/'packages'/(release.version+'-delta-'+checksum[:12])
+            if cached.exists():
+                pass  # assemble verifies the entire staged tree before reuse
+            elif name in manifest['files']:
+                size,expected=asset(name,MAX_DOWNLOAD)
+                patch=stack.enter_context(verified_delta(
+                    lambda:self.transport.open(base+name),size,expected,progress))
+            elif any(k.startswith('update-from-') for k in manifest['files']):
+                raise ValueError('当前版本没有对应的差分包')
+            def ranges(start,length):
+                return self.transport.range_open(base+'update-files.zip',start,length,payload_size)
+            pending,final,stats=stack.enter_context(assemble(
+                self.data,index,checksum,self.application,ranges,progress,patch=patch))
             verify_prepared_gui(pending/'EmberArk',root/'verification-files',release.version)
             if pending!=final:os.rename(pending,final)
             staged=dict(mode='files',version=release.version,application=str(final/'EmberArk'),

@@ -83,9 +83,13 @@ jobs:
           ./tools/build_local_release.ps1
       - name: Bind verified outputs to this workflow commit
         id: manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $taskVersion = (& .venv/Scripts/python.exe -c 'from src.app_identity import PRODUCT_VERSION;print(PRODUCT_VERSION)').Trim()
+          .venv/Scripts/python.exe tools/build_delta.py "local-releases/$taskVersion"
+          if ($LASTEXITCODE -ne 0) { throw 'Delta bundle check failed' }
           .venv/Scripts/python.exe tools/finalize_ci_release.py "local-releases/$taskVersion"
       - name: Upload immutable verified artifacts
         id: upload
@@ -126,6 +130,7 @@ jobs:
             release/*.exe
             release/*-source.zip
             release/update-files.zip
+            release/update-from-*.zip
             release/update-manifest.json
       - name: Publish after uploaded hashes match
         env:
