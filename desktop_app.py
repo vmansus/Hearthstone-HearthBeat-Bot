@@ -214,7 +214,7 @@ def _bot_process(native_dir: str, pid: int, game_executable: str,
                     if text.startswith("统计已更新："):
                         fsm._panel_signal("@event:result:" + text.split(" · ")[-1])
                     print(text)
-                statistics = StatisticsService(target_logs,game_executable,deck_name,notify=notify_stats,
+                statistics = StatisticsService(target_logs,game_executable,deck_name,notify=notify_stats,source=source,
                     game_pid=pid,player_name=str(config.get('name') or '').strip())
                 fsm.statistics_service = statistics
                 statistics.start()

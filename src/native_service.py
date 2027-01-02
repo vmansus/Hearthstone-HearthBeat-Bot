@@ -95,11 +95,15 @@ def inference_server(folder, checkpoint, device):
                 entry = [
                     "-c",
                     (
-                        "import sys, runpy; "
+                        "import sys; "
                         + (f"sys.path.insert(0, {str(overlay.resolve())!r}); " if overlay else "")
                         + "import torch; "
                         "print('HB_ADAPTER', torch.cuda.get_device_name(0), flush=True); "
-                        "runpy.run_path('exp/autostone_gpu_server.py', run_name='__main__')"
+                        # One private inference server per sequential engine.
+                        # Drain queued work (including multi-part frames) without
+                        # waiting for unrelated games after every inference.
+                        "import autostone_gpu_server as server; "
+                        "server.COALESCE_SEC=0.0; server.main()"
                     ),
                 ]
             cmd = [
@@ -152,6 +156,8 @@ class NativeEngine:
                 device or os.getenv("HB_LOCAL_AI_DEVICE", "auto"),
             )
             self.children.append(gpu)
+            from src.decision_metrics import configure
+            configure("ema1301", DIGEST, profile, self.device)
             adapter = f" · {gpu.adapter}" if self.device == "cuda" and gpu.adapter else ""
             self.device_label = f"{profile.title()} + {self.device.upper()}{adapter}"
             if os.getenv("HS_RECOMMENDATION_SOURCE") == "hearthmagician":

@@ -49,6 +49,9 @@ class AccelerationTests(unittest.TestCase):
                 folder = self.root / "packages" / version
                 self.assertEqual(inference_server(folder, folder/"weights", "auto")[2],"cuda")
                 self.assertIn(repr(str(first.resolve())),child.call_args.args[1][5])
+                entry = child.call_args.args[1][5]
+                self.assertIn("server.COALESCE_SEC=0.0; server.main()", entry)
+                self.assertNotIn("--bf16", child.call_args.args[1])
             self.assertEqual(inference_server(folder, folder/"weights", "cpu")[2],"cpu")
             self.assertNotIn("-c",child.call_args.args[1])
 

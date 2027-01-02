@@ -28,6 +28,25 @@ def fixture():
 
 
 class MappingTest(unittest.TestCase):
+    def test_plan_rejection_does_not_always_run_search(self):
+        from src.decision_metrics import snapshot
+        from src.native_decision import NativePolicy
+        policy = NativePolicy.__new__(NativePolicy)
+        policy.pending = policy.rate_enabled = policy.coverage = None
+        policy.engine = Mock()
+        match = "plan-rejection-counters"
+        for i, via in enumerate(("single", "search", "reuse")):
+            policy.engine.request.return_value = dict(
+                kind="end", via=via, diagnostics=dict(rejected=via != "reuse", reused=via == "reuse")
+            )
+            packet = dict(matchId=match, optionId=str(i+1), allowed=[dict(kind="end")])
+            policy.request(packet)
+            policy.request(packet)
+        stats = snapshot(match, "hearthmagician")
+        self.assertEqual(stats["rejected"], 2)
+        for key in ("rejected_single", "rejected_search", "searches", "reused"):
+            self.assertEqual(stats[key], 1)
+
     def test_granted_rush_only_restores_live_attacker(self):
         state, ui = fixture()
         state.my_minions = [
@@ -402,6 +421,71 @@ class NativeTests(unittest.TestCase):
         )
         return result[0]
 
+    def test_historical_guardian_and_ray_effects(self):
+        frame = self.warlock_frame("guardian-and-ray")
+        frame.update(verifyBranches=True, remaining=8, mana=8, turn=16)
+        frame["own"]["board"] = []
+        frame["enemy"]["board"] = [
+            dict(id=i, card="JAIL_507", attack=4, maxHp=8, damage=0) for i in ("70","71")
+        ]
+        frame["hand"] = [
+            {"id":"51", "card":"DEEP_027", "cost":3},
+            {"id":"52", "card":"GDB_851", "cost":1},
+            {"id":"53", "card":"EX1_178", "cost":6},
+        ]
+        frame["allowed"] = [
+            dict(kind="play",source=source,target=target,choose=branch)
+            for source,target,branch in [
+                ("51","","DEEP_027a"), ("51","","DEEP_027b"),
+                ("52","","GDB_851a"), ("52","70","GDB_851b"), ("52","71","GDB_851b")
+            ]
+        ] + [dict(kind="end",source="",target="",choose="")]
+        diag=self.engine.request(frame)["diagnostics"]
+        self.assertEqual(diag["unmatched"], [])
+        self.assertEqual(len(diag["verified"]), 5)
+
+    def test_historical_druid_branch_effects(self):
+        frame = self.warlock_frame("historical-effects")
+        frame.update(verifyBranches=True, remaining=8, mana=8, turn=16)
+        frame["own"]["board"] = []
+        frame["enemy"]["board"] = []
+        frame["hand"] = [
+            {"id": "161", "card": "DMF_061", "cost": 2},
+            {"id": "162", "card": "TTN_955", "cost": 1},
+            {"id": "163", "card": "RLK_654", "cost": 5},
+        ]
+        frame["allowed"] = [
+            dict(kind="play", source=c["id"], target="", choose=c["card"] + suffix)
+            for c in frame["hand"]
+            for suffix in ("AB" if c["card"] == "TTN_955" else "ab")
+        ] + [dict(kind="end", source="", target="", choose="")]
+        diag = self.engine.request(frame)["diagnostics"]
+        self.assertEqual(diag["unmatched"], [])
+        self.assertEqual(len(diag["verified"]), 6)
+
+    def test_discovery_and_keep_between_option_packets(self):
+        frame = self.warlock_frame("gift-keep")
+        frame.update(remaining=8, mana=8, turn=16, optionId="59", events=[], picks=[])
+        frame["own"]["board"] = []
+        frame["enemy"]["board"] = []
+        frame["hand"] = [dict(id="18", card="CORE_EDR_004_2026", cost=3)]
+        frame["allowed"] = [dict(kind="play", source="18", target="", choose="")]
+        session = self.engine.request(frame)["diagnostics"]["sessionId"]
+        frame.update(remaining=5, optionId="60",
+            events=[dict(seq=1, turn=16, mine=True, type="PLAY", source="18", target="",
+                         card="CORE_EDR_004_2026", position=1, cost=3)],
+            picks=[dict(seq=2, turn=16, id="180", card="CORE_GIL_623", gift="EDR_100t9"),
+                   dict(seq=3, turn=16, id="186", card="TIME_000ta")],
+            hand=[dict(id="180", card="CORE_GIL_623", cost=5)],
+            allowed=[dict(kind="end", source="", target="", choose="")])
+        frame["own"]["board"] = [dict(id="18", card="CORE_EDR_004_2026",
+                                      attack=3, maxHp=3, exhausted=True)]
+        diag = self.engine.request(frame)["diagnostics"]
+        self.assertTrue(diag["advanced"])
+        self.assertEqual(diag["sessionId"], session)
+        self.assertEqual(diag["resolvedPicks"], 1)
+        self.assertIsNone(diag["recovery"])
+
     def test_logged_branch_effects(self):
         row = self.engine.request({"inspectCards": ["ULD_292"]})["coverage"][0]
         self.assertTrue(row["supported"])
@@ -747,6 +831,37 @@ class NativeTests(unittest.TestCase):
             ui["choice"]["cards"].pop()
             with self.assertRaisesRegex(ValueError, "old_god_choice_mismatch"):
                 native_decide(self.engine, s, ui, self.pool[DECKS[2]], "PRIEST")
+
+    def test_spiderling_attack_is_not_added_twice(self):
+        frame = self.warlock_frame("spiderling-attack")
+        frame.update(deck=self.pool[DECKS[0]], mana=1, remaining=1, turn=1, optionId="1")
+        own, enemy = frame["own"], frame["enemy"]
+        own["hero"].update(card="HERO_06", attack=0, exhausted=False)
+        own["power"].update(card="HERO_06bp", cost=2)
+        own["board"] = enemy["board"] = []
+        enemy["hero"].update(maxHp=30, damage=29, armor=0)
+        frame["hand"] = [dict(id="51", card="JAIL_202", cost=1, attack=3, maxHp=4)]
+        frame["allowed"] = [dict(kind="play", source="51", target="", choose="")]
+        self.assertEqual(self.engine.request(frame)["kind"], "play")
+        own["board"] = [dict(frame["hand"][0], turns=0, exhausted=True)]
+        own["hero"]["attack"] = 1
+        frame.update(hand=[], remaining=0, optionId="2")
+        frame["allowed"] = [
+            dict(kind="attack", source=own["hero"]["id"], target=enemy["hero"]["id"], choose=""),
+            dict(kind="end", source="", target="", choose=""),
+        ]
+        result = self.engine.request(frame)
+        self.assertTrue(result["diagnostics"]["advanced"])
+        self.assertEqual(result["diagnostics"]["heroAttack"], 1)
+        self.assertEqual(result["kind"], "attack")
+
+        # A snapshot can arrive without a simulated play (e.g. after a rewind).
+        frame.update(matchId="spiderling-import", optionId="3")
+        self.assertEqual(self.engine.request(frame)["diagnostics"]["heroAttack"], 1)
+        own["board"] = []
+        own["hero"]["attack"] = 0
+        frame.update(optionId="4", allowed=frame["allowed"][1:])
+        self.assertEqual(self.engine.request(frame)["diagnostics"]["heroAttack"], 0)
 
     def test_strict_plan_reuse(self):
         s, ui = fixture()

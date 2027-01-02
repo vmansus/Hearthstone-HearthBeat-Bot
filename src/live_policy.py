@@ -21,6 +21,7 @@ HAND_PLAY = {
     "CHOOSE_ONE_OPTION",
 }
 DECK_ACTIONS = {
+    "FORGE": "FORGE",
     "TRADE": "TRADE",
     "TRADE_CARD": "TRADE",
     "TRADEABLE": "TRADE",
@@ -69,6 +70,15 @@ def normalize_options(state, ui, lookup=None):
         targets = raw.get("targets") or []
         subs = raw.get("subs") or []
         action = None
+        # Power.log omits the keyword for the separate Forge action. Require
+        # either a sibling Choose One packet or a cost that rules out casting.
+        if (typ == "POWER" and neutral and not subs and not targets
+                and getattr(state, "my_last_mana", 0) >= 2
+                and any(str(c.entity_id) == src and c.card_id == "DEEP_027"
+                        and (c.current_cost > state.my_last_mana or any(
+                            str(other.get("entity_id")) == src and other.get("subs")
+                            for other in ui["options"])) for c in state.my_hand_cards)):
+            key = "FORGE"
         if (
             raw.get("prepare_hint") == "JAIL_906"
             and neutral
@@ -604,6 +614,8 @@ class LiveCapture:
                         ui.get("option_id"),
                         flush=True,
                     )
+                from src.decision_metrics import count
+                count(match.match_id, local_model_error=1)
                 raise BoxDataUnavailable("local_model_error") from exc
             self.last = (digest, result)
             source = getattr(self.policy, "decision_source", "ema1301")

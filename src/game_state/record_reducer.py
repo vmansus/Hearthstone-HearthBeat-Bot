@@ -2,7 +2,7 @@
 import re
 from src.game_state.entity_reference import entity_identity
 from constants import constants as k
-from src.game_state.power_records import RESET_GAME, FULL_UPDATE
+from src.game_state.power_records import RESET_GAME, FULL_UPDATE, RESOLVED_PICK
 
 _DEFAULT_NAMES = {'', 'YOURNAME#1234', 'ChangeThis#54321'}
 
@@ -20,7 +20,24 @@ def _named_player(state, reference, local_name):
 def apply_record(state, record, factories, local_name):
     """Return False when a record cannot yet be attached to a known entity."""
     event, data = record.line_type, record.info_dict
-    if event == RESET_GAME:
+    if event == RESOLVED_PICK:
+        if data['player'] == state.my_player_id:
+            offers = getattr(state, "last_public_offers", ())
+            if not any(eid == data["entity"] and card == data["card"] for eid, card in offers):
+                offers = ()
+            state.resolved_picks = [*getattr(state, 'resolved_picks', [])[-7:],
+                (state.revision, state.game_num_turns_in_play, data['entity'], data['card'], offers)]
+            state.last_public_offers = ()
+    elif event == RESET_GAME:
+        state.resolved_picks = []
+        state.last_public_offers = ()
+        state.attack_targets = {}
+        state.original_plays = [x for x in getattr(state, 'original_plays', ())
+                                if x[0] < state.game_num_turns_in_play]
+        # Rewind invalidates the current turn, not the whole match.
+        history = getattr(state, "card_plays", ())
+        if history:
+            state.card_plays = [p for p in history if p[0] < state.game_num_turns_in_play]
         state.begin_timeline_reset()
         state.public_moves = []
         state.move_positions = {}
@@ -42,15 +59,43 @@ def apply_record(state, record, factories, local_name):
                 if not hasattr(state, "public_moves"):
                     state.public_moves = []
                     state.move_positions = {}
+                if data["type"] == "ATTACK":
+                    target = state.entity_dict.get(data.get("target"))
+                    if target and getattr(target, "tag_dict", {}).get("ZONE") == "PLAY":
+                        tags = target.tag_dict
+                        if tags.get("CARDTYPE") == "MINION" and getattr(target, "card_id", ""):
+                            def stat(key):
+                                value = str(tags.get(key, "0"))
+                                return int(value) if value.isdecimal() else 0
+                            state.attack_targets[state.revision] = dict(card=target.card_id,
+                                health=stat("HEALTH"), attack=stat("ATK"), damage=stat("DAMAGE"),
+                                position=stat("ZONE_POSITION"), taunt=stat("TAUNT"),
+                                owner=tags.get("CONTROLLER"))
+                    slot = re.search(r"\bzonePos=(\d+)", data["card"])
+                    if slot and int(slot[1]) > 0:
+                        state.move_positions[state.revision] = int(slot[1])
                 state.public_moves.append((state.revision, state.game_num_turns_in_play,
                                            actor[1], data["type"], source, data.get("target", "")))
+                if data["type"] == "PLAY":
+                    # Snapshot the original identity before transforms or recycling.
+                    cid = re.search(r"\bcardId=(\w+)", data["card"], re.I)
+                    card = cid[1] if cid else getattr(state.entity_dict.get(source), "card_id", "")
+                    if source in getattr(state, 'opening_deck', ()) and not any(
+                            e[1] == source for e in state.original_plays):
+                        state.original_plays.append((state.game_num_turns_in_play, source, actor[1], card))
+                    if card:
+                        if not hasattr(state, "card_plays"):
+                            state.card_plays = []
+                        state.card_plays.append((state.game_num_turns_in_play, actor[1], card))
                 if len(state.public_moves) > 128:
                     for old in state.public_moves[:-128]:
                         state.move_positions.pop(old[0], None)
+                        getattr(state, 'attack_targets', {}).pop(old[0], None)
                     del state.public_moves[:-128]
         elif event == k.LOG_LINE_GENERAL_CHOICE_START:
             state.clear_general_choice()
             state.general_choice_id = data['choice_id']
+            state.last_public_offers = ()
         elif event == k.LOG_LINE_GENERAL_CHOICE_ENTITY:
             if state.general_choice_id is not None:
                 owner = data['player']
@@ -60,6 +105,9 @@ def apply_record(state, record, factories, local_name):
                     state.general_choice_player = owner
                     index = data['index']
                     state.general_choice_indexes.add(index)
+                    if owner == state.my_player_id and data.get("card_id") and index < 8:
+                        state.last_public_offers = (*getattr(state, "last_public_offers", ())[-7:],
+                                                    (data.get("entity_id"), data["card_id"]))
                     state.general_choice_cards[index] = dict(entity_id=data.get('entity_id'), card_id=data.get('card_id', ''))
         elif event in (k.LOG_LINE_GENERAL_CHOICE_READY, k.LOG_LINE_GENERAL_CHOICE_RESOLVED):
             if state.general_choice_id == data['choice_id']:
@@ -81,6 +129,14 @@ def apply_record(state, record, factories, local_name):
             entity = state.entity_dict.get(data['entity'])
             if entity is None:
                 return False
+            # Opposing plays often begin with an empty cardId. Bind only the
+            # original reveal, never a later transform or generated token.
+            if event == k.LOG_LINE_SHOW_ENTITY and data['card']:
+                for i, (turn, source, owner, cid) in enumerate(getattr(state, 'original_plays', ())):
+                    if source == data['entity'] and not cid and turn == state.game_num_turns_in_play:
+                        state.original_plays[i] = (turn, source, owner, data['card'])
+                        state.card_plays.append((turn, owner, data['card']))
+                        break
             entity.update_card_id(data['card'])
             state.current_update_id = data['entity']
         elif event == k.LOG_LINE_TAG_CHANGE:
@@ -121,6 +177,9 @@ def apply_record(state, record, factories, local_name):
                 state.my_player_id = entity.query_tag('CONTROLLER')
                 state.sync_opponent_identity()
             entity.set_tag(data['tag'], data['value'])
+            if (data['tag']=='ZONE' and data['value']=='DECK' and hasattr(state, 'opening_deck')
+                    and state.game_entity_id in state.entity_dict and state.game_num_turns_in_play==0):
+                state.opening_deck.add(str(state.current_update_id))
         elif event == k.LOG_LINE_PLAYER_ID:
             player, name = data['player'], data['name']
             state.player_names[player] = name

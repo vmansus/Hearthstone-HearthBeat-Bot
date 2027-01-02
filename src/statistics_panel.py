@@ -58,9 +58,9 @@ class StatisticsPanel(ttk.Frame):
         self.total=tk.StringVar(value='暂无已完成对局')
         ttk.Label(row,textvariable=self.total,style='Muted.TLabel').pack(side='right')
         table=tk.Frame(self,bg=SURFACE,highlightbackground=LINE,highlightthickness=1);table.pack(fill='both',expand=True)
-        columns=('deck','hero','mode','games','wins','losses','draws','rate')
+        columns=('deck','hero','mode','source','games','wins','losses','draws','rate')
         self.table=ttk.Treeview(table,columns=columns,show='headings',selectmode='browse',height=7)
-        for col,label,width in zip(columns,('卡组名称','职业','模式','场次','胜','负','平','胜率'),(210,86,64,60,54,54,48,76)):
+        for col,label,width in zip(columns,('卡组名称','职业','模式','决策来源','场次','胜','负','平','胜率'),(175,76,60,90,58,54,54,48,72)):
             self.table.heading(col,text=label,anchor='w' if col=='deck' else 'center')
             self.table.column(col,width=width,minwidth=54 if col!='deck' else 160,anchor='w' if col=='deck' else 'center',stretch=col=='deck')
         self.table.tag_configure('even',background='#fafbfc')
@@ -106,7 +106,7 @@ class StatisticsPanel(ttk.Frame):
         rate = data['win_rate']
         self.win_rate.set(f'{rate:.1f}%' if rate is not None else '—')
         self._last_results=(data['wins'],data['losses'],data['draws']);self._draw_balance()
-        self.total.set(f"{len(data['decks'])} 套卡组 · {data['games']} 场已结算对局")
+        self.total.set(f"{len(data['decks'])} 组战绩 · {data['games']} 场已结算对局")
         if data['games']:self.empty_label.place_forget()
         else:self.empty_label.place(relx=.5,rely=.5,anchor='center')
         times = [rank['updated_at'] for rank in ranks.values()]
@@ -118,7 +118,9 @@ class StatisticsPanel(ttk.Frame):
         for index, deck in enumerate(data['decks']):
             rate = deck['win_rate']
             self.table.insert('', 'end', values=(deck['deck_name'], CLASS_NAMES.get(deck['hero_class'], '未知'),
-                MODE_NAMES.get(deck['mode'], '未知'), deck['games'], deck['wins'], deck['losses'], deck['draws'],
+                MODE_NAMES.get(deck['mode'], '未知'),
+                {'hearthmagician':'本地 AI','component':'盒子直读','ocr':'盒子 OCR'}.get(deck.get('source'),'历史未知'),
+                deck['games'], deck['wins'], deck['losses'], deck['draws'],
                 f'{rate:.1f}%' if rate is not None else '—'), tags=('even',) if index%2==0 else ())
 
     def _destroy(self, event):

@@ -82,7 +82,7 @@ JADE_IDS = {f"JAIL_504tt{n}": f"CFM_712_t{n}" for n in ("01", "04", "07", "20")}
 
 
 def model_id(card_id):
-    if card_id == "CS2_101t7":
+    if card_id in ("CS2_101t2", "CS2_101t4", "CS2_101t7"):
         return "CS2_101t"  # Silver Hand Recruit cosmetic variant
     if card_id and card_id.startswith("HERO_"):
         return hero_defaults()[1].get(card_id, card_id)
@@ -219,7 +219,7 @@ def candidates(state, ui):
                 "attack",
                 "hero_attack" if zone == "target-hero" else "minion_attack",
             )
-        elif typ in ("TRADE", "PREPARE"):
+        elif typ in ("TRADE", "PREPARE", "FORGE"):
             kind = name = typ.lower()
         elif typ == "OLD_GOD":
             kind, name = "activate", "common_action"
@@ -334,6 +334,14 @@ def native_decide(engine, state, ui, deck, enemy_class, match=None):
         "observe": observe,
         "timeline": getattr(state, "timeline_generation", 0),
         "events": model_events(state),
+        "plays": [{"turn": t, "mine": mine, "card": model_id(cid)}
+                  for t, mine, cid in getattr(state, "card_plays", ())],
+        "enemyOriginals": [model_id(cid) for cid in getattr(state, "enemy_originals", ())],
+        "picks": [dict(seq=seq, turn=turn, id=eid, card=model_id(cid),
+                       gift=getattr(state, "choice_gifts", {}).get(eid),
+                       pool=[model_id(card) for _, card in pool])
+                  for seq, turn, eid, cid, pool in getattr(state, "resolved_picks", ())],
+        "chefQuest": getattr(state, "chef_quest", None),
         "choiceId": str(choice.get("id")) if offers else None,
         "matchId": str(match) if match is not None else None,
         "optionId": str(ui["option_id"]) if ui.get("option_id") is not None else None,
@@ -496,6 +504,8 @@ class NativePolicy:
 
     def request(self, request):
         self.estimate = None
+        from src.decision_metrics import count
+        match = request.get("matchId")
         self.decision_source = "ema1301"
         if (
             self.rate_enabled
@@ -540,6 +550,7 @@ class NativePolicy:
         if cenarius:
             missing = set()
         def fallback(cards, preferred=None):
+            count(match, rule=1)
             self.decision_source = "本地规则（非模型）"
             result = (coverage.fallback(request, cards, preferred)
                       if preferred else coverage.fallback(request, cards))
@@ -551,7 +562,31 @@ class NativePolicy:
                 self._cached_source = self.decision_source
             return result
 
+        # Distinguish a forced end from choosing to pass over a playable card.
+        # Check the original packet, never the hand-filtered action list.
+        allowed = request.get("allowed") or []
+        if (missing and len(allowed) == 1 and allowed[0].get("kind") == "end"
+                and request.get("optionId") and match
+                and not any(request.get(k) for k in ("observe", "mulligan", "offers"))):
+            count(match, forced_end=1)
+            self.decision_source = "客户端唯一合法动作"
+            result = dict(allowed[0])
+            self.pending = (key, result)
+            self._cached_source = self.decision_source
+            self._cached_estimate = None
+            return result
+        # The pinned simulator has no Forge task. Preserve the full hand and
+        # explicitly reserve this action for the executor if search would pass.
+        forge = next((m for m in allowed if m.get("kind") == "forge"), None)
+        if forge and coverage and not missing:
+            count(match, external_forge=1)
+            ordinary = [m for m in allowed if m.get("kind") != "forge"]
+            if not any(m.get("kind") != "end" for m in ordinary):
+                return fallback(set(), forge)
+            request = dict(request, allowed=ordinary)
         reduced = coverage.reduced_hand(request, missing) if missing else None
+        if reduced:
+            count(match, reduced=1)
         if missing and not reduced:
             return fallback(missing)
         try:
@@ -570,6 +605,16 @@ class NativePolicy:
                 result = self.engine.request(reduced or request)
         except ValueError as exc:
             reason = str(exc).removeprefix("Exception: ")
+            count(match, engine_errors=1, unmatched_errors=int(reason.startswith("unmatched_legal_actions")))
+            if (coverage and request.get("allowed") and
+                    reason.startswith(("unmatched_legal_actions", "no_matching_actions",
+                                       "SerializationException: Invalid history facts snapshot"))):
+                # Keep branch identities for the executor. A rejected but known
+                # card must still use the branch evaluator, not enumeration order.
+                sources = {m["source"] for m in request["allowed"]
+                           if m.get("kind") == "play" and m.get("choose")}
+                failed = {c["card"] for c in request.get("hand", []) if c["id"] in sources}
+                return fallback(missing | failed)
             if coverage and (
                 reason.startswith(("unmatched_legal_actions", "no_matching_actions"))
                 or (reduced and reason.startswith("KeyNotFoundException:"))
@@ -597,6 +642,18 @@ class NativePolicy:
             }:
                 return fallback(missing, option)
         info = result.get("diagnostics", result)
+        count(match, requests=1, gaps=int(bool(info.get("gaps"))),
+              recovery=int(bool(info.get("recovery"))), unmatched=int(bool(info.get("unmatched"))),
+              resolved_picks=info.get("resolvedPicks") or 0, hidden_samples=info.get("hiddenSamples") or 0,
+              token_bindings=info.get("tokenBindings") or 0,
+              reply_draws=result.get("replyDraws") or 0, reused=int(bool(info.get("reused"))),
+              rejected=int(bool(info.get("rejected"))),
+              rejected_single=int(bool(info.get("rejected")) and result.get("via") == "single"),
+              rejected_search=int(bool(info.get("rejected")) and result.get("via") == "search"),
+              searches=int(result.get("via") == "search"),
+              search_ms=round(info.get("searchMs") or 0))
+        if forge and coverage and not missing and result.get("kind") == "end":
+            return fallback(set(), forge)
         if cenarius and info.get("choiceMode") == "generic":
             # No suspended battlecry after a cold import. Generic discovery
             # adds a card to hand, which is not this effect.
@@ -610,7 +667,7 @@ class NativePolicy:
             return fallback(missing)
         if request.get("includeRate"):
             valid = (
-                not missing
+                not missing and not forge
                 and not info.get("gaps")
                 and not info.get("unmatched")
                 and not info.get("recovery")

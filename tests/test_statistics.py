@@ -41,6 +41,25 @@ class StatisticsTests(unittest.TestCase):
         self.assertEqual(len(self.store.dashboard()['decks']),5)
         self.assertEqual(self.store.dashboard('a')['games'],4)
 
+    def test_sources_split_and_rank_and_metrics_stay_with_original_game(self):
+        from src.decision_metrics import count, snapshot
+        self.store.update_rank('a','standard',46,1)
+        for key,source in [('a1','hearthmagician'),('a2','component'),('a3','automation')]:
+            self.store.begin_game(match_key=key,client_key='a',deck_id='1',deck_name='D',
+                hero_class='DRUID',mode='standard',source=source,deck_code='abc')
+            count(key,rule=1)
+            self.store.finish_game(key,'win',metrics=snapshot(key,source))
+        self.store.update_rank('a','standard',46,2)
+        self.store.capture_rank('a1')
+        self.assertEqual(len(self.store.dashboard()['decks']),3)
+        with self.store.connect() as db:
+            row=db.execute("SELECT * FROM decision_runs WHERE match_key='a1'").fetchone()
+            self.assertEqual(json.loads(row['metrics'])['rule'],1)
+            self.assertEqual(json.loads(row['rank_before'])['stars'],1)
+            self.assertEqual(json.loads(row['rank_after'])['stars'],2)
+            self.assertEqual(len(row['deck_hash']),64)
+            self.assertEqual(db.execute("SELECT count(metrics) FROM decision_runs").fetchone()[0],1)
+
     def test_pending_games_do_not_reduce_win_rate(self):
         for key in ('win','loss','draw','pending'): self.begin(key)
         for result in ('win','loss','draw'):self.store.finish_game(result,result)

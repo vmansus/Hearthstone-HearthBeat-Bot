@@ -87,6 +87,14 @@ class TestDecisionSources(unittest.TestCase):
         a, r = self.check_action(0, "play_special")
         self.assertEqual((a["ChooseOne"], r["subOption"]["cardId"]), (2, "TEST_051"))
 
+    def test_forge_is_bound_to_explicit_hand_action(self):
+        from src.native_decision import candidates
+        self.opt.update(keyword='FORGE', targets=[], subs=[])
+        options = normalize_options(self.s, self.ui)
+        self.assertEqual(options['options'][-1]['type'], 'FORGE')
+        moves = candidates(self.s, options)
+        self.assertIn('forge', [m['actionName'] for m in moves.values()])
+
     def test_unknown_mechanic_not_guessed(self):
         for keyword in ("FORGE", "TITAN", "LAUNCH_STARSHIP", "-1584554832"):
             self.opt.update(keyword=keyword)

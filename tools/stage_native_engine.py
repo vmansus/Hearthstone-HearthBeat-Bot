@@ -9,6 +9,35 @@ from pathlib import Path
 from prepare_local_ai import REV, ROOT
 
 
+def stage_catalog(source, lab):
+    """Compile two isolated catalog lookups. Never edit the pinned checkout or its random pools."""
+    src = source / "fasterstone/engine/SabberStoneCore/src"
+    extra = lab / "decision-catalog"
+    extra.mkdir(exist_ok=True)
+    cards = (src / "Model/Cards.cs").read_text(encoding="utf8")
+    old = "return Data.Cards[cardId];"
+    if cards.count(old) != 1 or cards.count("public static Card FromAssetId(int assetId)") != 1:
+        raise ValueError("unexpected simulator catalog")
+    cards = cards.replace(old, "return LiveExtras.TryGetValue(cardId, out var extra) ? extra : Data.Cards[cardId];")
+    cards = cards.replace("public static Card FromId(string cardId)", """
+        internal static readonly Dictionary<string,Card> LiveExtras = new Dictionary<string,Card>();
+        internal static readonly Dictionary<int,Card> LiveAssets = new Dictionary<int,Card>();
+        public static Card FromId(string cardId)""")
+    if cards.count("if (assetId == 807)") != 1 or "LiveAssets =" not in cards:
+        raise ValueError("unexpected simulator lookup")
+    cards = cards.replace("if (assetId == 807)", """if (LiveAssets.TryGetValue(assetId, out var extra)) return extra;
+            if (assetId == 807)""")
+    (extra / "Cards.cs").write_text(cards, encoding="utf8")
+    targets = extra / "Catalog.targets"
+    targets.write_text("""<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'SabberStoneCore'">
+    <Compile Remove="src/Model/Cards.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cards.cs" />
+  </ItemGroup>
+</Project>""", encoding="utf8")
+    return targets
+
+
 def build(out):
     lab = ROOT / ".local-lab"
     source = lab / "HearthMagician"
@@ -47,6 +76,16 @@ def build(out):
     )
     for f, old, new in [
         (
+            "FairWorld.cs",
+            "internal static string[] PublicPlayed(Controller foe) =>",
+            "internal static string[] PublicPlayed(Controller foe) => LiveEvidence(foe) ??",
+        ),
+        (
+            "AutoStoneTurnEval.cs",
+            "rootOppPlayed = CollectOpponentPlays(rootHistory, owner, hidden);",
+            "rootOppPlayed = LiveEvidence(owner.Opponent) ?? CollectOpponentPlays(rootHistory, owner, hidden);",
+        ),
+        (
             "AutoStoneGpuClient.cs",
             "private Dictionary<string, int> Vocabulary()",
             "internal bool HearthBeatKnows(string id) => Vocabulary().ContainsKey(id);\n        private Dictionary<string, int> Vocabulary()",
@@ -64,7 +103,8 @@ def build(out):
     ]:
         path = project / f
         s = path.read_text(encoding="utf8")
-        assert old in s
+        if s.count(old) != 1:
+            raise ValueError(f"unexpected simulator entry in {f}")
         path.write_text(s.replace(old, new), encoding="utf8")
     dest = out / "engine"
     subprocess.run(
@@ -77,6 +117,7 @@ def build(out):
             "--no-self-contained",
             "-p:FasterStone=" + str(source / "fasterstone"),
             "-p:NuGetAudit=false",
+            "-p:CustomAfterMicrosoftCommonTargets=" + str(stage_catalog(source, lab)),
             "-p:DebugType=None",
             "-p:PathMap=" + str(ROOT) + "=/src",
             "-o",

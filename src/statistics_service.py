@@ -17,7 +17,8 @@ def client_key(path):return str(Path(path).resolve()).replace('\\','/').casefold
 
 
 class StatisticsService:
-    def __init__(self,log_root,game_executable,deck_name,*,database=None,since=None,player_name='',notify=print,game_pid=None):
+    def __init__(self,log_root,game_executable,deck_name,*,database=None,since=None,player_name='',notify=print,game_pid=None,source='automation'):
+        self.source=source
         self.log_root=Path(log_root)
         self.client_key=client_key(game_executable)
         self.deck_name=deck_name
@@ -52,12 +53,15 @@ class StatisticsService:
             else:deck_id='unknown:'+hero;name='未识别卡组'
             deck_id,name,hero=self.match_decks.setdefault(key,(deck_id,name,hero))
             self.store.begin_game(match_key=key,client_key=self.client_key,deck_id=deck_id,deck_name=name,
-                hero_class=hero,mode=event['mode'],opponent_class=event['opponent_class'],started_at=event['started_at'])
+                hero_class=hero,mode=event['mode'],opponent_class=event['opponent_class'],started_at=event['started_at'],source=self.source,
+                deck_code=deck.code if deck and str(deck.deck_id)==deck_id else '')
             self.owned.add(key)
             from src.rank_hold import observe_statistics_event
             observe_statistics_event(event)
             if event['result']:
-                if self.store.finish_game(key,event['result']):
+                from src.decision_metrics import snapshot
+                metrics=snapshot(event.get('decision_id'),self.source)
+                if self.store.finish_game(key,event['result'],metrics=metrics):
                     self.notify('统计已更新：'+name+' · '+event['result'])
                     self.pending_rank_match=key
                     self.rank_retry_at=0.0
@@ -106,6 +110,7 @@ class StatisticsService:
             for mode,rank in ranks.items():
                 self.store.update_rank(self.client_key,mode,rank['star_level'],rank.get('stars'),
                                        rank.get('legend_rank'),source='client_cache')
+            self.store.capture_rank(key)
         except Exception as exc:
             self.rank_failures+=1
             self.rank_retry_at=time.monotonic()+min(30,2**min(self.rank_failures,5))
