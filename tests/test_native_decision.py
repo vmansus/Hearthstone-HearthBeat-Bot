@@ -444,6 +444,29 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(diag["unmatched"], [])
         self.assertEqual(len(diag["verified"]), 6)
 
+    def test_discovery_and_keep_between_option_packets(self):
+        frame = self.warlock_frame("gift-keep")
+        frame.update(remaining=8, mana=8, turn=16, optionId="59", events=[], picks=[])
+        frame["own"]["board"] = []
+        frame["enemy"]["board"] = []
+        frame["hand"] = [dict(id="18", card="CORE_EDR_004_2026", cost=3)]
+        frame["allowed"] = [dict(kind="play", source="18", target="", choose="")]
+        session = self.engine.request(frame)["diagnostics"]["sessionId"]
+        frame.update(remaining=5, optionId="60",
+            events=[dict(seq=1, turn=16, mine=True, type="PLAY", source="18", target="",
+                         card="CORE_EDR_004_2026", position=1, cost=3)],
+            picks=[dict(seq=2, turn=16, id="180", card="CORE_GIL_623", gift="EDR_100t9"),
+                   dict(seq=3, turn=16, id="186", card="TIME_000ta")],
+            hand=[dict(id="180", card="CORE_GIL_623", cost=5)],
+            allowed=[dict(kind="end", source="", target="", choose="")])
+        frame["own"]["board"] = [dict(id="18", card="CORE_EDR_004_2026",
+                                      attack=3, maxHp=3, exhausted=True)]
+        diag = self.engine.request(frame)["diagnostics"]
+        self.assertTrue(diag["advanced"])
+        self.assertEqual(diag["sessionId"], session)
+        self.assertEqual(diag["resolvedPicks"], 1)
+        self.assertIsNone(diag["recovery"])
+
     def test_logged_branch_effects(self):
         row = self.engine.request({"inspectCards": ["ULD_292"]})["coverage"][0]
         self.assertTrue(row["supported"])

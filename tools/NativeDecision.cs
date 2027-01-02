@@ -496,6 +496,10 @@ internal static partial class TurnValueExperiment
                             !(last.picks??[]).Any(a=>a.seq==x.seq)))
                         {
                             if(p.Choice==null) break;
+                            // The explicit keep receipt can follow a discovered
+                            // card in the same batch. It is not a second gift.
+                            if(p.Choice.ChoiceAction==ChoiceAction.REWIND && selection.card=="TIME_000ta")
+                                break;
                             if(!ApplyObservedPick(selection)) return Recover("choice_changed");
                         }
                     }
@@ -637,23 +641,34 @@ internal static partial class TurnValueExperiment
                         victim[GameTag.TAUNT]=v.taunt;
                     }
                 }
-                // An earlier random hit may have killed a different creature
-                // in the mirror. A public attack proves this exact actor survived.
-                if(e.type=="ATTACK" && e.position>0 && q.BoardZone.Count<7 &&
-                   !q.BoardZone.Slots.Any(x=>ids.GetValueOrDefault(x.Id)==e.source))
+                // Random damage can kill a different minion in the mirror.
+                // Require a public attack or the same surviving identity on
+                // both sides of the transition before restoring its board slot.
+                void RestoreSurvivor(Piece live,int slot)
                 {
-                    var live=last.enemy.board.SingleOrDefault(x=>x.id==e.source && x.card==e.card);
+                    if(live==null || live.maxHp<=live.damage || q.BoardZone.Count>=7 ||
+                       q.BoardZone.Slots.Any(x=>ids.GetValueOrDefault(x.Id)==live.id)) return;
                     var dead=q.GraveyardZone.OfType<Minion>().FirstOrDefault(x=>
-                        ids.GetValueOrDefault(x.Id)==e.source && x.Card.Id==e.card);
-                    if(live!=null && dead!=null && live.maxHp>0 && live.damage<live.maxHp)
+                        ids.GetValueOrDefault(x.Id)==live.id && x.Card.Id==live.card);
+                    if(dead==null) return;
+                    var revived=(Minion)q.GraveyardZone.Remove(dead);
+                    revived[GameTag.HEALTH]=live.maxHp;
+                    revived[GameTag.DAMAGE]=live.damage;
+                    revived[GameTag.ATK]=live.attack;
+                    q.BoardZone.Add(revived,Math.Min(slot,q.BoardZone.Count));
+                    game.SyncLiveMinionReadiness(revived,false,Math.Max(1,live.turns),0);
+                    mirror.Corrections++;
+                }
+                if(e.type=="ATTACK" && e.position>0)
+                    RestoreSurvivor(last.enemy.board.SingleOrDefault(x=>x.id==e.source && x.card==e.card),e.position-1);
+                if(e.type=="PLAY" && e.position>q.BoardZone.Count+1 && e.position<=7)
+                {
+                    for(int i=0;i<r.enemy.board.Length && e.position>q.BoardZone.Count+1;i++)
                     {
-                        var revived=(Minion)q.GraveyardZone.Remove(dead);
-                        revived[GameTag.HEALTH]=live.maxHp;
-                        revived[GameTag.DAMAGE]=live.damage;
-                        revived[GameTag.ATK]=live.attack;
-                        q.BoardZone.Add(revived,Math.Min(e.position-1,q.BoardZone.Count));
-                        game.SyncLiveMinionReadiness(revived,false,Math.Max(1,live.turns),0);
-                        mirror.Corrections++;
+                        var after=r.enemy.board[i];
+                        var before=last.enemy.board.FirstOrDefault(x=>x.id==after.id && x.card==after.card);
+                        if(before!=null && after.turns>=before.turns && after.turns>0)
+                            RestoreSurvivor(before,i);
                     }
                 }
                 // A summoned attacker may act before the next board snapshot.
