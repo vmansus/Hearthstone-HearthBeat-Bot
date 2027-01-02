@@ -647,7 +647,11 @@ class NativePolicy:
               resolved_picks=info.get("resolvedPicks") or 0, hidden_samples=info.get("hiddenSamples") or 0,
               token_bindings=info.get("tokenBindings") or 0,
               reply_draws=result.get("replyDraws") or 0, reused=int(bool(info.get("reused"))),
-              rejected=int(bool(info.get("rejected"))), search_ms=round(info.get("searchMs") or 0))
+              rejected=int(bool(info.get("rejected"))),
+              rejected_single=int(bool(info.get("rejected")) and result.get("via") == "single"),
+              rejected_search=int(bool(info.get("rejected")) and result.get("via") == "search"),
+              searches=int(result.get("via") == "search"),
+              search_ms=round(info.get("searchMs") or 0))
         if forge and coverage and not missing and result.get("kind") == "end":
             return fallback(set(), forge)
         if cenarius and info.get("choiceMode") == "generic":

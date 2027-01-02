@@ -1101,7 +1101,7 @@ internal static partial class TurnValueExperiment
             var rpcMs=(AutoStoneProfile.RpcTicks-rpcStart)*1000.0/System.Diagnostics.Stopwatch.Frequency;
             var rpcCalls=AutoStoneProfile.Rpcs-callsStart;
             var searchMs=timer.Elapsed.TotalMilliseconds-importMs;
-            var diagnostics=new {winRate,playedQuest=QuestRules.HasPlayedQuest(p),chefProgress=p.SecretZone.ModernQuests.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400")?.QuestProgress,initialEndVia,endRechecked=initialEndVia!=null,importMs,searchMs,rpcMs,rpcCalls,profile,choiceMode,unmatched,verified,legalCount=legal.Count,handIds=p.HandZone.Select(c=>ids.GetValueOrDefault(c.Id)).ToArray(),
+            var diagnostics=new {winRate,heroAttack=p.Hero.AttackDamage,playedQuest=QuestRules.HasPlayedQuest(p),chefProgress=p.SecretZone.ModernQuests.FirstOrDefault(c=>c.Card.Id=="TLC_EVENT_400")?.QuestProgress,initialEndVia,endRechecked=initialEndVia!=null,importMs,searchMs,rpcMs,rpcCalls,profile,choiceMode,unmatched,verified,legalCount=legal.Count,handIds=p.HandZone.Select(c=>ids.GetValueOrDefault(c.Id)).ToArray(),
                 resolvedPicks,tokenBindings,hiddenSamples,deckEvidence=r.enemyOriginals?.Length??0,herald=HeraldRules.Count(p),planReuse=search.PlanReuse,recovery=continuing?null:mirror.Recovery,mayContinue=continuing,sessionId=mirror.Serial,step=session.Step,advanced,corrections=mirror.Corrections,skipped=mirror.Skipped,gaps=mirror.Gaps.ToArray(),reused=ai.PlanReuseHits>hits,rejected=ai.PlanReuseMisses>misses};
             session.Legal=legal;
             mirror.Pending=best;
@@ -1214,7 +1214,6 @@ internal static partial class TurnValueExperiment
                     weapon[GameTag.DAMAGE]=w.damage;
                 }
                 else if(h.Weapon!=null) h.Weapon=null;
-                h[GameTag.ATK]=Math.Max(0,side.hero.attack-(side.weapon?.attack??0));
                 if(side.power is Piece power)
                 {
                     // Priest portrait variant of Lesser Heal. Preserve the client entity id.
@@ -1266,7 +1265,7 @@ internal static partial class TurnValueExperiment
                     {
                         c[GameTag.HEALTH]=x.maxHp;
                         c[GameTag.DAMAGE]=x.damage;
-                        c[GameTag.ATK]=x.attack;
+                        c[GameTag.ATK]=Math.Max(0,x.attack-(minion.AuraEffects?.ATK??0));
                         c[GameTag.FROZEN]=x.frozen;
                         c[GameTag.TAUNT]=x.taunt;
                         c[GameTag.DIVINE_SHIELD]=x.shield;
@@ -1276,6 +1275,10 @@ internal static partial class TurnValueExperiment
                         game.SyncLiveMinionReadiness(minion,x.exhausted,x.turns,x.attacks);
                     }
                 }
+                // Client ATK is the displayed total. Character.AttackDamage adds
+                // the live aura again on read, and Hero adds its active weapon.
+                int weaponAttack=game.CurrentPlayer==player ? h.Weapon?.AttackDamage??0 : 0;
+                h[GameTag.ATK]=Math.Max(0,side.hero.attack-weaponAttack-(h.AuraEffects?.ATK??0));
                 int Count(string tag) => side.progress?.GetValueOrDefault(tag) ?? 0;
                 var dead=side.dead.ToList();
                 if(continuing)

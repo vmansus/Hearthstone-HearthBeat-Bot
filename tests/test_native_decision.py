@@ -28,6 +28,25 @@ def fixture():
 
 
 class MappingTest(unittest.TestCase):
+    def test_plan_rejection_does_not_always_run_search(self):
+        from src.decision_metrics import snapshot
+        from src.native_decision import NativePolicy
+        policy = NativePolicy.__new__(NativePolicy)
+        policy.pending = policy.rate_enabled = policy.coverage = None
+        policy.engine = Mock()
+        match = "plan-rejection-counters"
+        for i, via in enumerate(("single", "search", "reuse")):
+            policy.engine.request.return_value = dict(
+                kind="end", via=via, diagnostics=dict(rejected=via != "reuse", reused=via == "reuse")
+            )
+            packet = dict(matchId=match, optionId=str(i+1), allowed=[dict(kind="end")])
+            policy.request(packet)
+            policy.request(packet)
+        stats = snapshot(match, "hearthmagician")
+        self.assertEqual(stats["rejected"], 2)
+        for key in ("rejected_single", "rejected_search", "searches", "reused"):
+            self.assertEqual(stats[key], 1)
+
     def test_granted_rush_only_restores_live_attacker(self):
         state, ui = fixture()
         state.my_minions = [
@@ -812,6 +831,29 @@ class NativeTests(unittest.TestCase):
             ui["choice"]["cards"].pop()
             with self.assertRaisesRegex(ValueError, "old_god_choice_mismatch"):
                 native_decide(self.engine, s, ui, self.pool[DECKS[2]], "PRIEST")
+
+    def test_spiderling_attack_is_not_added_twice(self):
+        frame = self.warlock_frame("spiderling-attack")
+        frame.update(deck=self.pool[DECKS[0]], mana=1, remaining=1, turn=1, optionId="1")
+        own, enemy = frame["own"], frame["enemy"]
+        own["hero"].update(card="HERO_06", attack=0, exhausted=False)
+        own["power"].update(card="HERO_06bp", cost=2)
+        own["board"] = enemy["board"] = []
+        enemy["hero"].update(maxHp=30, damage=29, armor=0)
+        frame["hand"] = [dict(id="51", card="JAIL_202", cost=1, attack=3, maxHp=4)]
+        frame["allowed"] = [dict(kind="play", source="51", target="", choose="")]
+        self.assertEqual(self.engine.request(frame)["kind"], "play")
+        own["board"] = [dict(frame["hand"][0], turns=0, exhausted=True)]
+        own["hero"]["attack"] = 1
+        frame.update(hand=[], remaining=0, optionId="2")
+        frame["allowed"] = [
+            dict(kind="attack", source=own["hero"]["id"], target=enemy["hero"]["id"], choose=""),
+            dict(kind="end", source="", target="", choose=""),
+        ]
+        result = self.engine.request(frame)
+        self.assertTrue(result["diagnostics"]["advanced"])
+        self.assertEqual(result["diagnostics"]["heroAttack"], 1)
+        self.assertEqual(result["kind"], "attack")
 
     def test_strict_plan_reuse(self):
         s, ui = fixture()
