@@ -622,6 +622,9 @@ class DesktopApp:
         client=None
         try:
             if self.closing or generation!=self.launch_generation:return
+            if getattr(self, 'start_source', None) in ('component','ocr'):
+                from src.box_startup import ensure_box
+                ensure_box(lambda: self.closing or generation != self.launch_generation)
             resume_client=getattr(self,'_update_resume_client',None)
             self._update_resume_client=None
             if resume_client is not None:
@@ -971,6 +974,9 @@ class DesktopApp:
                 self._cuda_status = value
                 actual = getattr(self, "_actual_device", "")
                 self.ai_device.set(actual + "\n" + value if actual and "CPU" in actual else actual or value)
+            elif kind == "source_ready":
+                from src.source_switch import finish_change
+                finish_change(self, value)
             elif kind == "telegram":
                 self._telegram_call("event", *value)
             elif kind == 'update':
@@ -1044,6 +1050,8 @@ class DesktopApp:
                     self.recovery_request=None
                     self.status.set('操作回执未确认，已暂停')
                 self._set_buttons(False)
+                from src.source_switch import after_exit
+                after_exit(self, value, code)
                 if self.stop_for_schedule:
                     self._finish_scheduled_stop()
         if (self.process is not None and self.stop_requested_at is not None
